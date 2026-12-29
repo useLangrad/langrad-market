@@ -5,8 +5,8 @@ use crate::{
     Market, Policy,
     ledger::{self, TOKEN},
     pass::{DAY, Held, wallet_of},
-    pay::{Outcome, SMALLEST, Seen},
-    policy, refuse,
+    pay::{Outcome, Quote, SMALLEST, Seen},
+    policy, refuse, there,
 };
 use anyhow::{Context, Result, ensure};
 use chain::{
@@ -134,10 +134,18 @@ fn payout_number(p: &Policy, batch: i64) -> String {
 impl Market {
     /// Do the contracts fit together? Ask before using new rules.
     pub fn check_contracts(&self, node: &dyn Node) -> Result<()> {
-        let p = self.policy()?;
-        right_chain(node, &p)?;
+        Self::check_rules(&self.policy()?, node)
+    }
+
+    /// The same for rules that are not used yet
+    pub fn check_rules(p: &Policy, node: &dyn Node) -> Result<()> {
+        right_chain(node, p)?;
         let last = block(node, "latest")?.0;
-        for contract in [&p.checkout, &p.payouts] {
+        there(&p.token)?;
+        for contract in [&p.checkout, &p.payouts]
+            .into_iter()
+            .filter(|c| !c.is_empty())
+        {
             let token = unpadded(&read(node, contract, &call("token()", ""), last)?)?;
             ensure!(
                 token.eq_ignore_ascii_case(&p.token),
@@ -155,6 +163,7 @@ impl Market {
     /// Only final blocks count, so shortly after midnight this has to wait.
     pub fn held(&mut self, node: &dyn Node, account: i64, now: i64) -> Result<Held> {
         let p = self.policy()?;
+        there(&p.token)?;
         let wallet = wallet_of(&self.0, account)?;
         right_chain(node, &p)?;
         let day = now.div_euclid(DAY);
@@ -207,7 +216,11 @@ impl Market {
         let last = block(node, "finalized")?.0;
         let mut news = News::default();
         let mut times: HashMap<u64, i64> = HashMap::new();
-        for contract in [p.checkout.to_lowercase(), p.payouts.to_lowercase()] {
+        there(&p.token)?;
+        for contract in [p.checkout.to_lowercase(), p.payouts.to_lowercase()]
+            .into_iter()
+            .filter(|c| !c.is_empty())
+        {
             let next: Option<i64> = self
                 .0
                 .query_row(
@@ -317,6 +330,36 @@ impl Market {
         Ok(())
     }
 
+    /// What the buyer signs for a quote: first the permission for exactly this
+    /// amount, then the payment.
+    pub fn payment_calls(&self, q: &Quote) -> Result<Vec<Call>> {
+        let p = self.policy()?;
+        let checkout = there(&p.checkout)?;
+        let amount = word(q.tokens as u128 * SMALLEST);
+        let order = q.id.trim_start_matches("0x");
+        let call = |what: &str, to: &str, data| Call {
+            what: what.into(),
+            chain: p.chain,
+            to: to.into(),
+            data,
+        };
+        let spender = padded(checkout);
+        let allow = [spender.trim_start_matches("0x"), &amount].concat();
+        let pay = [order, &amount, &word(q.until as u128)].concat();
+        Ok(vec![
+            call(
+                "allow",
+                &p.token,
+                self::call("approve(address,uint256)", &allow),
+            ),
+            call(
+                "pay",
+                checkout,
+                self::call("pay(bytes32,uint256,uint256)", &pay),
+            ),
+        ])
+    }
+
     /// The three calls of an approved payout: the proposer signs the first,
     /// the approver the second, anyone the third. From here on only the chain
     /// can say that it was paid or cancelled. Asking again gives the same.
@@ -324,6 +367,7 @@ impl Market {
         let lines = self.payout_lines(batch)?;
         self.change(|tx| {
             let p = policy(tx)?.1;
+            there(&p.payouts)?;
             let number = payout_number(&p, batch);
             let (state, known): (String, Option<String>) = tx
                 .query_row(

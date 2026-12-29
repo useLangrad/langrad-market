@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/market", "crates/paid"]
+members = ["crates/market", "crates/paid", "crates/server"]
 
 [workspace.package]
 version = "0.1.0"
@@ -14,7 +14,7 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha2 = "0.10"
 # These come from the main repository, always at one exact state.
-chain = { git = "https://github.com/useLangrad/langrad", rev = "89d6436442f3a9ccecc9656add8262fe3dfc5452" }
-learn = { git = "https://github.com/useLangrad/langrad", rev = "89d6436442f3a9ccecc9656add8262fe3dfc5452" }
-engine = { git = "https://github.com/useLangrad/langrad", rev = "89d6436442f3a9ccecc9656add8262fe3dfc5452" }
-share = { git = "https://github.com/useLangrad/langrad", rev = "89d6436442f3a9ccecc9656add8262fe3dfc5452" }
+chain = { git = "https://github.com/useLangrad/langrad", rev = "58258cbcd984a61abdedda5a2b99fe2fbdef25ee" }
+learn = { git = "https://github.com/useLangrad/langrad", rev = "58258cbcd984a61abdedda5a2b99fe2fbdef25ee" }
+engine = { git = "https://github.com/useLangrad/langrad", rev = "58258cbcd984a61abdedda5a2b99fe2fbdef25ee" }
+share = { git = "https://github.com/useLangrad/langrad", rev = "58258cbcd984a61abdedda5a2b99fe2fbdef25ee" }

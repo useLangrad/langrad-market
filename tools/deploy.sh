@@ -25,6 +25,13 @@ cast="$bin/cast"
 if [ "$file" != registry ]; then
 # shellcheck disable=SC1090
 source "$file"
+# The address is kept in one place only.
+if [ $net = main ]; then
+  official="$(tr -d '[:space:]' < "$here/token.address")"
+  [ -n "$official" ] || stop "token.address is empty; use tools/set-token.sh first"
+  : "${TOKEN_AT:=$official}"
+  [ "$(tr A-F a-f <<<"$TOKEN_AT")" = "$(tr A-F a-f <<<"$official")" ] || stop "TOKEN_AT is not the address in token.address"
+fi
 
 need() { for n in "$@"; do [ -n "${!n:-}" ] || stop "$n is empty in $file"; done; }
 [ -n "${TOKEN_AT:-}" ] || need TOKEN_NAME TOKEN_HOLDER

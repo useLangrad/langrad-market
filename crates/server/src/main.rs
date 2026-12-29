@@ -1,0 +1,257 @@
+//! Runs the market and holds the operator's own commands.
+
+use anyhow::{Context, Result, ensure};
+use chain::node::{Network, Service};
+use clap::{Parser, Subcommand};
+use market::{Market, Policy, official_token};
+use server::{App, Ask, Body, origin_of, write_price};
+use std::{
+    fs,
+    io::Read,
+    path::PathBuf,
+    sync::Arc,
+    thread,
+    time::{Duration, SystemTime},
+};
+use tiny_http::{Header, Response, Server};
+
+#[derive(Parser)]
+#[command(name = "langrad-market", about = "The market for trained workers")]
+struct Args {
+    /// Folder for the books and the files
+    #[arg(long, env = "LANGRAD_MARKET_HOME")]
+    home: PathBuf,
+    #[command(subcommand)]
+    command: Command,
+}
+
+#[derive(Subcommand)]
+enum Command {
+    /// Use the rules in this file from now on: shares, levels, times, addresses
+    Rules { file: PathBuf },
+    /// What is open, what is missing, and whether the books add up
+    Status,
+    /// Let a wallet that has signed in review, decide disputes or pay out
+    Role {
+        wallet: String,
+        #[arg(value_parser = ["reviewer", "arbiter", "payer"])]
+        role: String,
+    },
+    /// Dollars for 1000 tokens, such as 0.25, and where the price is from
+    Price { dollars: String, from: String },
+    /// Run the website. Put a server with https in front of it.
+    Serve {
+        #[arg(long, default_value = "127.0.0.1:8080")]
+        listen: String,
+        /// The block in which the checkout was deployed
+        #[arg(long, default_value_t = 0)]
+        start: u64,
+        /// Header in which the server in front names the visitor
+        #[arg(long)]
+        visitor: Option<String>,
+    },
+}
+
+fn clock() -> i64 {
+    let now = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH);
+    now.map_or(0, |d| d.as_secs() as i64)
+}
+
+/// `0.25` as 250000 millionths
+fn millionths(text: &str) -> Result<i64> {
+    let (a, b) = text.split_once('.').unwrap_or((text, ""));
+    ensure!(
+        !a.is_empty()
+            && a.len() <= 9
+            && b.len() <= 6
+            && (a.to_string() + b).bytes().all(|c| c.is_ascii_digit()),
+        "write the price like 0.25, with six places after the point at most"
+    );
+    Ok(a.parse::<i64>()? * 1_000_000 + format!("{b:0<6}").parse::<i64>()?)
+}
+
+fn service(p: &Policy) -> Result<Service> {
+    Service::new(Network::from_number(p.chain)?.service())
+}
+
+fn main() -> Result<()> {
+    let a = Args::parse();
+    let mut m = Market::open(&a.home)?;
+    match a.command {
+        Command::Rules { file } => {
+            let mut p: Policy = serde_json::from_slice(&fs::read(&file)?)
+                .with_context(|| format!("reading {}", file.display()))?;
+            let main = p.chain == Network::Main.number();
+            if p.token.is_empty() && main {
+                p.token = official_token().into();
+            }
+            ensure!(
+                !main || p.token.eq_ignore_ascii_case(official_token()),
+                "the token in the rules is not the one in token.address"
+            );
+            if !p.token.is_empty() {
+                // Before anybody can pay to a wrong address
+                Market::check_rules(&p, &service(&p)?)?;
+            }
+            println!("rules {} count from now on", m.set_policy(&p, clock())?);
+        }
+        Command::Status => {
+            let p = m.policy()?;
+            let say = |at: &str| {
+                if at.is_empty() {
+                    "not there yet".into()
+                } else {
+                    at.to_string()
+                }
+            };
+            println!("site      {}", origin_of(&p.site));
+            println!("chain     {}", p.chain);
+            println!("token     {}", say(&p.token));
+            println!("checkout  {}", say(&p.checkout));
+            println!("payouts   {}", say(&p.payouts));
+            m.audit()?;
+            println!("the books add up");
+        }
+        Command::Role { wallet, role } => {
+            let account = m.account_of(&wallet)?;
+            m.give_role(account, &role)?;
+            println!("{wallet} is a {role} now");
+        }
+        Command::Price { dollars, from } => {
+            write_price(&a.home, millionths(&dollars)?, &from, clock())?;
+            println!(
+                "written; it is used until it is {} seconds old",
+                m.policy()?.fresh
+            );
+        }
+        Command::Serve {
+            listen,
+            start,
+            visitor,
+        } => {
+            let p = m.policy()?;
+            ensure!(
+                p.checkout.is_empty() || start > 0,
+                "--start is missing: the block in which the checkout was deployed"
+            );
+            if !p.token.is_empty() {
+                m.check_contracts(&service(&p)?)?;
+            }
+            let app = Arc::new(App::new(&a.home, Box::new(service(&p)?)));
+            let server =
+                Arc::new(Server::http(&listen).map_err(|e| anyhow::anyhow!("{listen}: {e}"))?);
+            println!(
+                "the market is at {}, listening on {listen}",
+                origin_of(&p.site)
+            );
+            for _ in 0..16 {
+                let (app, server, visitor) = (app.clone(), server.clone(), visitor.clone());
+                thread::spawn(move || {
+                    loop {
+                        match server.recv() {
+                            Ok(r) => one(&app, r, visitor.as_deref()),
+                            Err(e) => eprintln!("a request was lost: {e}"),
+                        }
+                    }
+                });
+            }
+            loop {
+                if let Err(e) = round(&mut m, start) {
+                    eprintln!("the round did not finish, trying again: {e:#}");
+                }
+                thread::sleep(Duration::from_secs(15));
+            }
+        }
+    }
+    Ok(())
+}
+
+/// What has to be done again and again
+fn round(m: &mut Market, start: u64) -> Result<()> {
+    let (p, now) = (m.policy()?, clock());
+    m.close_days(now)?;
+    m.renew(now)?;
+    m.end_jobs(now)?;
+    if !p.checkout.is_empty() {
+        let news = m.follow(&service(&p)?, start, now)?;
+        for what in &news.problems {
+            eprintln!("a person must look at this payment: {what}");
+        }
+    }
+    Ok(())
+}
+
+fn one(app: &App, mut r: tiny_http::Request, visitor: Option<&str>) {
+    let get = |name: &str| {
+        r.headers()
+            .iter()
+            .find(|h| h.field.as_str().as_str().eq_ignore_ascii_case(name))
+            .map(|h| h.value.as_str().to_string())
+    };
+    let (origin, cookie) = (get("Origin"), get("Cookie"));
+    let from = visitor
+        .and_then(get)
+        .or_else(|| r.remote_addr().map(|a| a.ip().to_string()))
+        .unwrap_or_default();
+    // The same answer; the body is left out when it is sent.
+    let method = match r.method() {
+        tiny_http::Method::Head => "GET".into(),
+        m => m.to_string(),
+    };
+    let url = r.url().to_string();
+    let a = app.answer(
+        &mut Ask {
+            method: &method,
+            url: &url,
+            origin: origin.as_deref(),
+            cookie: cookie.as_deref(),
+            from: &from,
+            body: r.as_reader(),
+        },
+        clock(),
+    );
+    let mut heads = vec![
+        ("Content-Type", a.kind.to_string()),
+        ("Cache-Control", "no-store".into()),
+        ("X-Content-Type-Options", "nosniff".into()),
+        ("Referrer-Policy", "no-referrer".into()),
+        (
+            "Content-Security-Policy",
+            "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; \
+             base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+                .into(),
+        ),
+    ];
+    heads.extend(a.cookie.map(|c| ("Set-Cookie", c)));
+    let (body, size): (Box<dyn Read + Send>, Option<usize>) = match a.body {
+        Body::Text(t) => {
+            let n = t.len();
+            (Box::new(std::io::Cursor::new(t)), Some(n))
+        }
+        Body::File(f, name) => {
+            heads.push((
+                "Content-Disposition",
+                format!("attachment; filename=\"{name}\""),
+            ));
+            let n = f.metadata().ok().map(|d| d.len() as usize);
+            (Box::new(f), n)
+        }
+    };
+    let heads = heads
+        .iter()
+        .filter_map(|(k, v)| Header::from_bytes(k.as_bytes(), v.as_bytes()).ok())
+        .collect();
+    // A visitor who has left is nothing to worry about.
+    let _ = r.respond(Response::new(a.status.into(), heads, body, size, None));
+}
+
+#[cfg(test)]
+#[test]
+fn prices() {
+    assert_eq!(millionths("0.25").unwrap(), 250_000);
+    assert_eq!(millionths("12").unwrap(), 12_000_000);
+    assert_eq!(millionths("0.000001").unwrap(), 1);
+    for bad in ["", ".5", "-1", "1.0000001", "1,5", "x"] {
+        assert!(millionths(bad).is_err(), "{bad}");
+    }
+}

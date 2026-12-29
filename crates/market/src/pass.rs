@@ -197,6 +197,7 @@ impl Market {
         self.change(|tx| {
             close_old(tx, now)?;
             let (version, p) = policy(tx)?;
+            crate::there(&p.token)?;
             ensure!(
                 held.chain == p.chain
                     && chain::value::address(&held.token)? == chain::value::address(&p.token)?,

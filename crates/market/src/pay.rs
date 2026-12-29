@@ -7,7 +7,7 @@ use crate::{
     ledger,
     ledger::{Move, OUTSIDE, TOKEN, usd},
     pass::wallet_of,
-    policy, random, refuse,
+    policy, random, refuse, there,
 };
 use anyhow::{Context, Result, ensure};
 use rusqlite::{Connection, OptionalExtension, params};
@@ -126,6 +126,7 @@ impl Market {
         );
         self.change(|tx| {
             let p = policy(tx)?.1;
+            there(&p.checkout)?;
             price.check(p.fresh, now)?;
             let q = Quote {
                 id: random("0x")? + &random("")?,
@@ -157,6 +158,7 @@ impl Market {
         ensure!(s.last, refuse("wait", "this payment is not final yet"));
         self.change(|tx| {
             let p = policy(tx)?.1;
+            there(&p.checkout)?;
             let same = |a: &str, b: &str| a.eq_ignore_ascii_case(b);
             // Anyone can make a contract that writes such an event.
             ensure!(
@@ -220,6 +222,7 @@ impl Market {
         self.change(|tx| {
             needs_role(tx, by, "payer")?;
             let p = policy(tx)?.1;
+            there(&p.payouts)?;
             price.check(p.fresh, now)?;
             let ready = tx
                 .prepare(

@@ -1,6 +1,6 @@
 # Market, credits and earnings
 
-**Test version.** There is no Langrad token, no real price and no real money. The contracts are not audited. Everything here runs with made-up numbers in tests and on a chain that exists only on the developer's computer.
+**Test version.** Its website works on a local computer with test keys. There is no Langrad token, no real price and no real money. The contracts are not audited. Everything here runs with made-up numbers in tests and on a chain that exists only on the developer's computer.
 
 `crates/market` keeps the books. `contracts` holds the contracts ([who may do what](../contracts/README.md)). The program never holds a key and never sends a transaction: it prepares calls, and people sign them with their own wallets.
 
@@ -20,7 +20,7 @@ Nobody can review their own version, decide their own dispute, approve their own
 
 ## Limits today
 
-- Not connected to the app or to a public service.
+- `crates/server` is a website for it ([how to open it](launch.md)). It is not running anywhere yet, and not connected to the app.
 - No card payments.
 - Related accounts of one person are found only when they are the same account. Someone with two wallets can still use their own worker with included units.
 - The operator chooses which computer ran a call and how much was used; checking that independently is not built.
