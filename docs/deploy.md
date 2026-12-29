@@ -1,0 +1,32 @@
+# Putting the contracts on a chain
+
+**Nothing is deployed yet.** What is sent to the main network cannot be changed or taken back.
+
+## Before the main network
+
+1. Decide every value in `tools/deploy.example`. The name, the symbol, the number of tokens, the arbiter, the time limits and the treasury of the checkout can never be changed later.
+2. Make wallets that need several people for `OWNER`, `TREASURY` and `TOKEN_HOLDER`. The script refuses the wallet of a single person there.
+3. Have the contracts audited by people outside the team, and correct what they find.
+4. Ask a lawyer about selling the token, daily units for holders, and burning.
+5. Deploy to the test network and use everything there for some weeks.
+
+## Commands
+
+```sh
+cp tools/deploy.example my.deploy          # outside this repository; only public addresses
+tools/deploy.sh try main my.deploy         # rehearsal on a local copy; sends nothing
+cast wallet import deployer --interactive  # your own key, encrypted on your computer
+tools/deploy.sh send test my.deploy --account deployer
+tools/deploy.sh send main my.deploy --account deployer
+```
+
+Use a new wallet for `deployer` that holds only a little ETH for gas. It has no rights over the contracts afterwards. `send` runs all tests, shows the plan and asks for the symbol of the token. Then it asks each contract whether it has the values you wrote. If it stops halfway, put the printed addresses into your file and run it again.
+
+In the rehearsal on 29 December 2026 all seven cost about 0.0001 ETH. The real cost can be higher, because the copy does not know all fees of the chain.
+
+## Known doubts for the audit
+
+- Whoever controls `OWNER` can change who pays out, at once. A waiting time would help.
+- If the arbiter never answers, a job is divided in half and a deposit goes back in full.
+- Jobs and deposits cannot be paused.
+- The daily limit of payouts follows days in UTC, so two limits can be used around midnight.

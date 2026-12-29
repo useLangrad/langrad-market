@@ -1,0 +1,49 @@
+# Copy this file, fill in every value, and give the copy to tools/deploy.sh.
+# Never put a private key or a recovery phrase here. Only public addresses.
+# Amounts of tokens are whole tokens. Times are in seconds.
+
+TOKEN_NAME=""
+TOKEN_SYMBOL=""
+# All tokens that will ever exist. More can never be made.
+TOKEN_SUPPLY=""
+# Gets all of them at the start
+TOKEN_HOLDER=""
+
+# Receives payments and what payouts leave over
+TREASURY=""
+# Can change roles and limits. On the main network: a wallet that needs
+# several people, never a single person's.
+OWNER=""
+# Can only pause
+GUARDIAN=""
+PAYOUT_PROPOSER=""
+PAYOUT_APPROVER=""
+PAYOUT_BATCH_CAP=""
+PAYOUT_DAY_CAP=""
+
+# Decides disputes about jobs and deposits. Fixed forever.
+ARBITER=""
+ESCROW_REVIEW=""
+ESCROW_ARBITER_TIME=""
+DEPOSIT_APPEAL=""
+DEPOSIT_ARBITER_TIME=""
+DEPOSIT_COOLDOWN=""
+# Largest deposit for each of the three roles
+DEPOSIT_CAPS="[,,]"
+
+# Burning stays switched off until the owner switches it on.
+BURN_PROPOSER=""
+BURN_APPROVER_A=""
+BURN_APPROVER_B=""
+BURN_DELAY=""
+BURN_SPEND_CAP=""
+BURN_CAP=""
+
+# If a deployment stopped halfway, put the addresses it printed here.
+TOKEN_AT=""
+CHECKOUT_AT=""
+PAYOUTS_AT=""
+ESCROW_AT=""
+COLLATERAL_AT=""
+REGISTRY_AT=""
+BUYBACK_AT=""
