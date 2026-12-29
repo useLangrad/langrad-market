@@ -4,6 +4,9 @@
 #   tools/deploy.sh try  main|test FILE                 rehearsal on a local copy of the chain
 #   tools/deploy.sh send main|test FILE --account NAME  for real, signed by your wallet
 #
+# With the word `registry` as FILE only the Registry is deployed. It needs no
+# token and no other values.
+#
 # `send` also takes --ledger. A private key is never accepted. Nothing that is
 # sent can be taken back. See docs/deploy.md.
 set -euo pipefail
@@ -18,9 +21,10 @@ case $net in
   test) id=46630; rpc=https://rpc.testnet.chain.robinhood.com ;;
   *) stop "the network is main or test" ;;
 esac
+cast="$bin/cast"
+if [ "$file" != registry ]; then
 # shellcheck disable=SC1090
 source "$file"
-cast="$bin/cast"
 
 need() { for n in "$@"; do [ -n "${!n:-}" ] || stop "$n is empty in $file"; done; }
 need TOKEN_NAME TOKEN_SYMBOL TOKEN_SUPPLY TOKEN_HOLDER TREASURY OWNER GUARDIAN PAYOUT_PROPOSER PAYOUT_APPROVER \
@@ -32,13 +36,14 @@ for n in TOKEN_HOLDER TREASURY OWNER GUARDIAN PAYOUT_PROPOSER PAYOUT_APPROVER AR
 done
 units() { "$cast" to-wei "$1"; }
 caps="[$(for c in $(tr -d '[] ' <<<"$DEPOSIT_CAPS" | tr , ' '); do units "$c"; done | awk '{print $1}' | paste -sd, -)]"
+fi
 
 [ "$("$cast" chain-id --rpc-url "$rpc")" = $id ] || stop "$rpc is not chain $id"
 code() { "$cast" code --rpc-url "$rpc" "$1"; }
 
 if [ "$mode" = send ]; then
   [ -z "$(git -C "$here" status --porcelain)" ] || stop "there are changes that are not committed"
-  if [ $net = main ]; then
+  if [ $net = main ] && [ "$file" != registry ]; then
     # A lost or stolen key of one person must not be enough.
     for n in OWNER TREASURY TOKEN_HOLDER; do
       [ "$(code "${!n}")" != 0x ] || stop "$n must be a wallet that needs several people (a contract), and ${!n} is not one"
@@ -49,11 +54,16 @@ if [ "$mode" = send ]; then
   sign=("$@" --from "$from")
   echo "Network:  $net (chain $id)"
   echo "Pays gas: $from, which has $("$cast" balance --ether --rpc-url "$rpc" "$from") ETH"
-  echo "Token:    $TOKEN_NAME ($TOKEN_SYMBOL), $TOKEN_SUPPLY in all, to $TOKEN_HOLDER"
-  echo "Owner:    $OWNER"
-  echo "Treasury: $TREASURY"
+  if [ "$file" = registry ]; then
+    TOKEN_SYMBOL=registry
+    echo "Only the Registry. It has no owner, holds no money, and anyone can use it."
+  else
+    echo "Token:    $TOKEN_NAME ($TOKEN_SYMBOL), $TOKEN_SUPPLY in all, to $TOKEN_HOLDER"
+    echo "Owner:    $OWNER"
+    echo "Treasury: $TREASURY"
+  fi
   [ $net = test ] || echo "This is REAL. It cannot be changed or taken back."
-  read -r -p "Type the symbol of the token to go on: " typed
+  read -r -p "Type $([ "$file" = registry ] && echo "the word registry" || echo "the symbol of the token") to go on: " typed
   [ "$typed" = "$TOKEN_SYMBOL" ] || stop "nothing was sent"
 elif [ "$mode" = try ]; then
   port=$((20000 + RANDOM % 20000))
@@ -85,6 +95,18 @@ put() { # NAME VARIABLE ARGUMENTS...
   printf -v "$var" %s "$at"
   echo "$var=\"$at\""
 }
+finish() {
+  after=$("$cast" balance --rpc-url "$rpc" "$from")
+  echo "$1 Gas: $("$cast" from-wei "$(echo "$before - $after" | bc)") ETH"
+  [ "$mode" = send ] || echo "This was a rehearsal on a local copy. Nothing was sent to the chain."
+}
+if [ "$file" = registry ]; then
+  put Registry REGISTRY_AT
+  want=$(cd "$here/contracts" && "$bin/forge" inspect src/Registry.sol:Registry deployedBytecode)
+  [ "$("$cast" code --rpc-url "$rpc" "$REGISTRY_AT")" = "$want" ] || stop "the code at $REGISTRY_AT is not ours"
+  finish "The Registry is there, with exactly our code."
+  exit
+fi
 put Token TOKEN_AT "$TOKEN_NAME" "$TOKEN_SYMBOL" "$(units "$TOKEN_SUPPLY")" "$TOKEN_HOLDER"
 put Checkout CHECKOUT_AT "$TOKEN_AT" "$TREASURY"
 put Payouts PAYOUTS_AT "$TOKEN_AT" "$TREASURY" "$OWNER" "$GUARDIAN" "$PAYOUT_PROPOSER" "$PAYOUT_APPROVER" \
@@ -108,6 +130,4 @@ for at in "$CHECKOUT_AT" "$PAYOUTS_AT"; do is "$at" 'treasury()(address)' "$TREA
 for at in "$PAYOUTS_AT" "$BUYBACK_AT"; do is "$at" 'owner()(address)' "$OWNER"; is "$at" 'guardian()(address)' "$GUARDIAN"; done
 for at in "$ESCROW_AT" "$COLLATERAL_AT"; do is "$at" 'arbiter()(address)' "$ARBITER"; done
 is "$BUYBACK_AT" 'enabled()(bool)' false
-after=$("$cast" balance --rpc-url "$rpc" "$from")
-echo "All seven are there and answer as written. Gas: $("$cast" from-wei "$(echo "$before - $after" | bc)") ETH"
-[ "$mode" = send ] || echo "This was a rehearsal on a local copy. Nothing was sent to the chain."
+finish "All seven are there and answer as written."

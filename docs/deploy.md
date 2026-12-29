@@ -24,6 +24,15 @@ Use a new wallet for `deployer` that holds only a little ETH for gas. It has no 
 
 In the rehearsal on 29 December 2026 all seven cost about 0.0001 ETH. The real cost can be higher, because the copy does not know all fees of the chain.
 
+## Only the Registry
+
+The Registry needs no token, has no owner and holds no money, so it can go first. The other six get the address of the token when they are made and can never change it.
+
+```sh
+tools/deploy.sh try main registry
+tools/deploy.sh send main registry --account deployer
+```
+
 ## Known doubts for the audit
 
 - Whoever controls `OWNER` can change who pays out, at once. A waiting time would help.
