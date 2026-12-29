@@ -33,6 +33,8 @@ tools/deploy.sh try main registry
 tools/deploy.sh send main registry --account deployer
 ```
 
+`tools/go-live.sh` does all of it in one go for the owner of the wallet: it makes a new encrypted wallet, waits for the ETH, and deploys.
+
 ## Known doubts for the audit
 
 - Whoever controls `OWNER` can change who pays out, at once. A waiting time would help.
