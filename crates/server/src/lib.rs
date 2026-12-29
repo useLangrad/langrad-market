@@ -30,11 +30,14 @@ const SESSION: i64 = 12 * 3600;
 const OFTEN: u32 = 120;
 /// Sign-in texts of one visitor in a minute
 const TEXTS: u32 = 10;
+/// Looks at the balance of one account in a minute; each asks the chain
+const LOOKS: u32 = 10;
 const LONGEST: u64 = 96 << 10;
 /// What a connected Langrad may ask for. Everything about money, roles and
 /// decisions needs the person on the page. Free licences are the exception.
-const FOR_APPS: [(&str, &str); 11] = [
+const FOR_APPS: [(&str, &str); 12] = [
     ("GET", "/api/me"),
+    ("GET", "/api/holder"),
     ("GET", "/api/workers"),
     ("GET", "/api/base"),
     ("GET", "/api/file"),
@@ -534,6 +537,20 @@ impl App {
                     "pass": m.pass(a, now)?, "creator": m.creator_name(a)?, "work": work, "uploaded": there,
                     "licences": m.licences(a)?, "earned": m.earned(a, now)?, "roles": m.roles(a)?,
                     "apps": m.apps(a)?,
+                }))
+            }
+            // Only looks. The units of a day are claimed on the website.
+            ("GET", "/api/holder") => {
+                let a = me()?;
+                let p = m.policy()?;
+                if p.token.is_empty() {
+                    return done(json!({"token": "", "levels": [], "pass": m.pass(a, now)?}));
+                }
+                self.limit(&format!("holder {a}"), LOOKS, now)?;
+                let held = m.held(self.node.as_ref(), a, now)?;
+                done(json!({
+                    "token": p.token, "levels": p.levels, "pass": m.pass(a, now)?,
+                    "standing": m.standing(&held)?,
                 }))
             }
             ("POST", "/api/claim") => {

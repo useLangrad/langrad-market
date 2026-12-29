@@ -250,6 +250,10 @@ fn levels_and_daily_units() {
     // Bought today, or borrowed since midnight: counts from tomorrow
     h = held(100);
     h.at_midnight = 0;
+    let s = w.m.standing(&h).unwrap();
+    assert_eq!(s.today, None);
+    assert_eq!(s.tomorrow.map(|l| l.from), Some(100 * ONE));
+    assert!(s.next.is_some_and(|l| l.from > 100 * ONE));
     assert_eq!(w.m.claim(w.user, &h, NOW).unwrap().units, 0);
     for (change, why) in [(0, "denied"), (1, "denied"), (2, "stale")] {
         let mut h = held(100);

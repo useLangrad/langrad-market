@@ -52,6 +52,19 @@ pub struct Pass {
     pub bought: i64,
 }
 
+/// What a balance is good for. Looking at it gives nothing and moves nothing.
+#[derive(Debug, Serialize, PartialEq)]
+pub struct Standing {
+    /// In billionths of a token, now
+    pub holds: i64,
+    /// Counts today: held at 00:00 UTC and still now
+    pub today: Option<crate::Level>,
+    /// Counts from the next 00:00 UTC if nothing is moved until then
+    pub tomorrow: Option<crate::Level>,
+    /// The next level up from what is held now
+    pub next: Option<crate::Level>,
+}
+
 fn date(seconds: i64) -> String {
     // Days to a calendar date, after Howard Hinnant's civil_from_days
     let z = seconds.div_euclid(DAY) + 719_468;
@@ -111,8 +124,11 @@ pub(crate) fn wallet_of(db: &Connection, account: i64) -> Result<String> {
 }
 
 fn level<'a>(p: &'a Policy, held: &Held) -> Option<&'a crate::Level> {
-    let counts = held.at_midnight.min(held.now);
-    p.levels.iter().rev().find(|l| counts >= l.from)
+    reached(p, held.at_midnight.min(held.now))
+}
+
+fn reached(p: &Policy, balance: i64) -> Option<&crate::Level> {
+    p.levels.iter().rev().find(|l| balance >= l.from)
 }
 
 /// The open grant of today and what is left in it
@@ -256,6 +272,17 @@ impl Market {
                 }
             }
             see(tx, account, now)
+        })
+    }
+
+    /// The level of a balance, without claiming anything for it.
+    pub fn standing(&self, held: &Held) -> Result<Standing> {
+        let p = self.policy()?;
+        Ok(Standing {
+            holds: held.now,
+            today: level(&p, held).cloned(),
+            tomorrow: reached(&p, held.now).cloned(),
+            next: p.levels.iter().find(|l| held.now < l.from).cloned(),
         })
     }
 

@@ -449,3 +449,64 @@ fn the_page_brings_everything_it_shows_from_here() {
         assert!(PAGE[3].2.contains(&format!("[\"{name}\",")) && known(&format!("/{name}.webp")));
     }
 }
+
+/// Bought today: nothing before the last midnight, 500 tokens now
+struct Holding;
+impl Node for Holding {
+    fn ask(&self, q: &ChainAsk) -> Result<Value> {
+        let block = |n: i64| json!({"number": format!("0x{n:x}"), "timestamp": format!("0x{:x}", NOW + n - 100)});
+        Ok(match q {
+            ChainAsk::ChainNumber => json!("0x1237"),
+            ChainAsk::Block("finalized") => block(110),
+            ChainAsk::Block(n) => block(i64::from_str_radix(&n[2..], 16)?),
+            ChainAsk::ReadAt(_, _, at) => {
+                let tokens: u128 = if *at == "0x6e" { 500 } else { 0 };
+                json!(format!("0x{:064x}", tokens * 10u128.pow(18)))
+            }
+            _ => anyhow::bail!("not expected"),
+        })
+    }
+}
+
+#[test]
+fn a_program_may_look_at_the_level_but_not_claim() {
+    let mut p = place();
+    let me = p.person(1);
+    let (_, l) = p.by_app(None, "POST", "/api/link/start", &json!({"name": "Mac"}));
+    p.post("/api/link/allow", &me, &json!({"code": l["code"]}));
+    let secret = json!({"secret": l["secret"]});
+    let app = p.by_app(None, "POST", "/api/link/finish", &secret).1["app"].clone();
+    let none = json!({});
+    // Without a token nobody asks the chain.
+    let (status, v) = p.by_app(app.as_str(), "GET", "/api/holder", &none);
+    assert_eq!((status, &v["token"]), (200, &json!("")));
+
+    let mut m = Market::open(&p.1).unwrap();
+    let mut rules = m.policy().unwrap();
+    rules.token = format!("0x{}", "aa".repeat(20));
+    let level = |name: &str, tokens: i64| market::Level {
+        name: name.into(),
+        from: tokens * 1_000_000_000,
+        daily_units: tokens,
+    };
+    rules.levels = vec![level("Holder", 100), level("Pro Holder", 1000)];
+    m.set_policy(&rules, NOW).unwrap();
+    p.0.node = Box::new(Holding);
+    let (status, v) = p.by_app(app.as_str(), "GET", "/api/holder", &none);
+    assert_eq!(status, 200, "{v}");
+    let s = &v["standing"];
+    assert_eq!(s["holds"], json!(500_000_000_000i64));
+    assert_eq!(
+        (&s["today"], &s["tomorrow"]["name"]),
+        (&Value::Null, &json!("Holder"))
+    );
+    assert_eq!(s["next"]["name"], "Pro Holder");
+    assert_eq!(v["pass"]["units"], 0, "looking gives nothing");
+    assert_eq!(p.by_app(app.as_str(), "POST", "/api/claim", &none).0, 403);
+    assert_eq!(p.by_app(None, "GET", "/api/holder", &none).0, 401);
+    // Each look asks the chain, so they are few.
+    let all: Vec<_> = (0..12)
+        .map(|_| p.by_app(app.as_str(), "GET", "/api/holder", &none).0)
+        .collect();
+    assert_eq!((all[0], all[11]), (200, 429));
+}
