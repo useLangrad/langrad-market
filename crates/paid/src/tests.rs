@@ -80,12 +80,12 @@ fn ask() -> Ask {
 }
 
 fn door(name: &str, t: Terms) -> PaidDoor {
+    let books = Books::open(&file(name)).unwrap();
+    books.agree(&t, 1).unwrap();
     PaidDoor {
-        books: Books::open(&file(name)).unwrap(),
+        books,
         terms: t,
         open: Open::new(100),
-        clock: || 1_000_000,
-        random: || 41,
     }
 }
 
@@ -95,30 +95,40 @@ fn pay_once_get_the_pack_once() {
     let t = terms(&n);
     assert_eq!(t.line(), "5 COIN for 2 answers");
     let mut d = door("once", t.clone());
-    assert!(d.books.follow(&n, &t, 0, 1_000_000).unwrap().is_empty());
+    assert!(d.books.follow(&n, &t, 0).unwrap().is_empty());
+    let exact = d.books.offer(&t, "ann");
     let told = d.enter("ann", &ask()).unwrap_err();
-    assert!(told.contains("Send exactly 5.000000042 COIN"), "{told}");
+    assert!(
+        told.contains(&format!("exactly {} COIN", t.amount(exact))),
+        "{told}"
+    );
     assert!(told.contains("0x4444444444444444444444444444444444444444"));
-    // Asking again does not change the amount; another visitor gets another.
     assert_eq!(d.enter("ann", &ask()).unwrap_err(), told);
-    assert!(!d.enter("bob", &ask()).unwrap_err().contains("5.000000042 "));
+    assert_ne!(d.books.offer(&t, "bob"), exact);
+    assert!(
+        exact > t.price && exact - t.price < 10u128.pow(16),
+        "less than 0.01"
+    );
 
-    n.pay(TOKEN, WALLET, 5_000_000_042_000_000_000);
-    let news = d.books.follow(&n, &t, 0, 1_000_000).unwrap();
-    assert!(matches!(&news[..], [News::Paid { visitor, .. }] if visitor == "ann"));
+    n.pay(TOKEN, WALLET, exact);
+    assert_eq!(d.books.follow(&n, &t, 0).unwrap().len(), 1);
     // Looking at the same blocks again counts nothing.
     d.books
-        .0
+        .db
         .execute("UPDATE looked SET block = 0", [])
         .unwrap();
-    assert!(d.books.follow(&n, &t, 0, 1_000_000).unwrap().is_empty());
-    assert_eq!(d.books.left("worker", "ann").unwrap(), 2);
+    assert!(d.books.follow(&n, &t, 0).unwrap().is_empty());
     assert!(d.enter("bob", &ask()).is_err());
     d.enter("ann", &ask()).unwrap();
     d.give_back("ann", &ask());
     d.enter("ann", &ask()).unwrap();
     d.enter("ann", &ask()).unwrap();
-    assert!(d.enter("ann", &ask()).is_err());
+    assert_eq!(d.enter("ann", &ask()).unwrap_err(), told);
+    // The same amount can be sent again for the next pack.
+    n.pay(TOKEN, WALLET, exact);
+    d.books.follow(&n, &t, 0).unwrap();
+    assert_eq!(d.books.claim(&t, "ann").unwrap(), 2);
+    assert_eq!(d.books.claim(&t, "ann").unwrap(), 0);
 }
 
 #[test]
@@ -126,34 +136,75 @@ fn wrong_payments_give_nothing() {
     let n = Pretend::new();
     let t = terms(&n);
     let mut d = door("wrong", t.clone());
-    d.books.follow(&n, &t, 0, 1_000_000).unwrap();
-    let _ = d.enter("ann", &ask());
-    let exact = 5_000_000_042_000_000_000;
+    d.books.follow(&n, &t, 0).unwrap();
+    let exact = d.books.offer(&t, "ann");
     n.pay(OTHER, WALLET, exact); // another coin with the same name
     n.pay(TOKEN, PAYER, exact); // to somebody else
-    assert!(d.books.follow(&n, &t, 0, 1_000_000).unwrap().is_empty());
-    n.pay(TOKEN, WALLET, 5_000_000_000_000_000_000); // without the last digits
-    let news = d.books.follow(&n, &t, 0, 1_000_000).unwrap();
-    assert!(matches!(&news[..], [News::Unknown { payer, .. }] if payer == PAYER));
-    n.pay(TOKEN, WALLET, exact); // too late
-    let news = d.books.follow(&n, &t, 0, 1_000_000 + OFFER + 1).unwrap();
-    assert!(matches!(&news[..], [News::Unknown { .. }]));
-    assert_eq!(d.books.left("worker", "ann").unwrap(), 0);
+    assert!(d.books.follow(&n, &t, 0).unwrap().is_empty());
+    n.pay(TOKEN, WALLET, t.price); // without the last digits
+    n.pay(TOKEN, WALLET, exact + 1);
+    let seen = d.books.follow(&n, &t, 0).unwrap();
+    assert!(seen.len() == 2 && seen[0].payer == PAYER);
+    assert!(d.enter("ann", &ask()).is_err());
+}
+
+/// People who only look cost nothing and are in nobody's way.
+#[test]
+fn many_strangers_cannot_stop_a_buyer() {
+    let n = Pretend::new();
+    let t = terms(&n);
+    let mut d = door("many", t.clone());
+    d.books.follow(&n, &t, 0).unwrap();
+    for i in 0..20_000 {
+        assert!(d.enter(&format!("stranger {i}"), &ask()).is_err());
+    }
+    let rows = |table: &str| -> i64 {
+        let ask = format!("SELECT count(*) FROM {table}");
+        d.books.db.query_row(&ask, [], |r| r.get(0)).unwrap()
+    };
+    assert_eq!(rows("visitors") + rows("payments"), 0);
+    n.pay(TOKEN, WALLET, d.books.offer(&t, "ann"));
+    d.books.follow(&n, &t, 0).unwrap();
+    d.enter("ann", &ask()).unwrap();
+}
+
+#[test]
+fn a_payment_counts_after_a_restart_and_a_new_price() {
+    let n = Pretend::new();
+    let t = terms(&n);
+    let place = file("again");
+    let mut old = Books::open(&place).unwrap();
+    old.agree(&t, 1).unwrap();
+    old.follow(&n, &t, 0).unwrap();
+    let exact = old.offer(&t, "ann");
+    drop(old);
+    n.pay(TOKEN, WALLET, exact);
+    let dearer = Terms::new(&n, "worker", TOKEN, WALLET, "9", 1).unwrap();
+    let mut new = Books::open(&place).unwrap();
+    new.agree(&dearer, 2).unwrap();
+    new.follow(&n, &dearer, 0).unwrap();
+    assert_eq!(new.claim(&dearer, "ann").unwrap(), 2, "as agreed then");
+    // Another worker with the same wallet does not get it, too.
+    let other = Terms {
+        worker: "other".into(),
+        ..t
+    };
+    new.agree(&other, 3).unwrap();
+    assert_eq!(new.claim(&other, "ann").unwrap(), 0);
 }
 
 #[test]
 fn a_payment_waits_for_some_blocks_and_older_ones_do_not_count() {
     let n = Pretend::new();
     let t = terms(&n);
-    n.pay(TOKEN, WALLET, 5_000_000_042_000_000_000);
     let mut d = door("wait", t.clone());
-    let _ = d.enter("ann", &ask());
-    d.books.follow(&n, &t, 0, 1_000_000).unwrap();
-    assert_eq!(d.books.left("worker", "ann").unwrap(), 0);
-    n.pay(TOKEN, WALLET, 5_000_000_042_000_000_000);
-    assert!(d.books.follow(&n, &t, 50, 1_000_000).unwrap().is_empty());
+    let exact = d.books.offer(&t, "ann");
+    n.pay(TOKEN, WALLET, exact);
+    assert!(d.books.follow(&n, &t, 0).unwrap().is_empty());
+    n.pay(TOKEN, WALLET, exact);
+    assert!(d.books.follow(&n, &t, 50).unwrap().is_empty());
     *n.newest.borrow_mut() += 50;
-    assert_eq!(d.books.follow(&n, &t, 50, 1_000_000).unwrap().len(), 1);
+    assert_eq!(d.books.follow(&n, &t, 50).unwrap().len(), 1);
 }
 
 #[test]
@@ -167,14 +218,11 @@ fn wrong_terms_are_refused() {
     assert!(new(TOKEN, &format!("0x{}", "0".repeat(40)), "5", 1).is_err());
     assert!(new(TOKEN, WALLET, "0", 1).is_err());
     assert!(new(TOKEN, WALLET, "5", 0).is_err());
-    let t = new(TOKEN, WALLET, "5.001", 1).unwrap();
-    let b = Books::open(&file("terms")).unwrap();
-    assert!(b.offer(&t, "ann", 1, 1).is_err(), "too many places");
-    // A token with six places, such as a dollar coin, works, too.
+    assert!(new(TOKEN, WALLET, "5.001", 1).is_err(), "too many places");
+    assert!(new(TOKEN, WALLET, "5.25", 1).is_ok());
     let six = Pretend {
         places: 6,
         ..Pretend::new()
     };
-    let t = Terms::new(&six, "worker", TOKEN, WALLET, "0.5", 1).unwrap();
-    assert_eq!(t.amount(b.offer(&t, "ann", 1, 41).unwrap()), "0.500042");
+    assert!(Terms::new(&six, "worker", TOKEN, WALLET, "5", 1).is_err());
 }

@@ -5,7 +5,7 @@ use chain::node::{Network, Service};
 use clap::Parser;
 use engine::{Chat, Device, store::Store};
 use learn::versions::Workers;
-use paid::{Books, News, PaidDoor, Terms};
+use paid::{Books, PaidDoor, Terms};
 use share::{
     Card, Key, PAGE, RELAYS,
     host::{self, Open, Shared},
@@ -74,10 +74,6 @@ fn clock() -> i64 {
     now.map_or(0, |d| d.as_secs() as i64)
 }
 
-fn random() -> u64 {
-    getrandom::u64().unwrap_or_else(|_| clock() as u64)
-}
-
 /// The same key as `langrad share` uses, so the link stays the same.
 fn key(home: &Path, worker: &str) -> Result<Key> {
     let folder = home.join("workers").join(worker);
@@ -137,12 +133,11 @@ fn main() -> Result<()> {
         books: Books::open(&file)?,
         terms: terms.clone(),
         open: Open::new(a.most),
-        clock,
-        random,
     };
     let mut books = Books::open(&file)?;
     // Looks once now, so that a payment service that is down is seen at once.
-    books.follow(&node, &terms, a.blocks, clock())?;
+    books.agree(&terms, clock())?;
+    books.follow(&node, &terms, a.blocks)?;
     let shared = Shared {
         card: Card {
             name: a.name.unwrap_or(a.worker),
@@ -182,18 +177,13 @@ fn main() -> Result<()> {
     let blocks = a.blocks;
     let watcher = thread::spawn(move || {
         while !watched.load(Ordering::Relaxed) {
-            match books.follow(&node, &terms, blocks, clock()) {
+            match books.follow(&node, &terms, blocks) {
                 Ok(all) => {
-                    for n in all {
-                        match n {
-                            News::Paid { amount, .. } => {
-                                println!("paid: {amount} {}", terms.symbol)
-                            }
-                            News::Unknown { amount, payer, tx } => println!(
-                                "{amount} {} from {payer} fit no offer, so nobody got answers for them ({tx})",
-                                terms.symbol
-                            ),
-                        }
+                    for r in all {
+                        println!(
+                            "received {} {} from {} ({})",
+                            r.amount, terms.symbol, r.payer, r.tx
+                        );
                     }
                 }
                 Err(e) => eprintln!("payments could not be read, trying again: {e:#}"),

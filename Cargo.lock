@@ -1301,6 +1301,7 @@ dependencies = [
  "learn",
  "rusqlite",
  "serde_json",
+ "sha2",
  "share",
 ]
 

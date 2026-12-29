@@ -4,7 +4,7 @@
 
 use anyhow::{Result, ensure};
 use chain::node::{Ask, Node};
-use paid::{Books, News, PaidDoor, Terms};
+use paid::{Books, PaidDoor, Received, Terms};
 use serde_json::{Value, json};
 use share::host::{Door, Open};
 use std::{
@@ -124,10 +124,9 @@ fn a_visitor_pays_and_gets_the_answers() {
         books: Books::open(&file).unwrap(),
         terms: t.clone(),
         open: Open::new(10),
-        clock: || 1000,
-        random: || 77,
     };
-    door.books.follow(&c, &t, 2, 1000).unwrap();
+    door.books.agree(&t, 1).unwrap();
+    door.books.follow(&c, &t, 2).unwrap();
     let ask = share::Ask {
         id: "abcdefgh".into(),
         question: Some("Hi".into()),
@@ -139,14 +138,10 @@ fn a_visitor_pays_and_gets_the_answers() {
     let units: u128 = chain::value::smallest(amount, 18).unwrap().parse().unwrap();
     c.pay(VISITOR, &token, CREATOR, units);
     // Two blocks have to follow first.
-    assert!(door.books.follow(&c, &t, 2, 1000).unwrap().is_empty());
+    assert!(door.books.follow(&c, &t, 2).unwrap().is_empty());
     c.cast(&["rpc", "anvil_mine", "0x2"]).unwrap();
-    let news = door.books.follow(&c, &t, 2, 1000).unwrap();
-    let expected = News::Paid {
-        amount: amount.into(),
-        visitor: "ann".into(),
-    };
-    assert_eq!(news, [expected]);
+    let news = door.books.follow(&c, &t, 2).unwrap();
+    assert!(matches!(&news[..], [Received { amount: a, .. }] if a == amount));
     for _ in 0..3 {
         door.enter("ann", &ask).unwrap();
     }
