@@ -89,7 +89,7 @@ put() { # NAME VARIABLE ARGUMENTS...
   fi
   local args=(); [ $# -eq 0 ] || args=(--constructor-args "$@")
   out=$(cd "$here/contracts" && "$bin/forge" create "src/$name.sol:$name" --broadcast --json --rpc-url "$rpc" \
-    "${sign[@]}" ${args[@]+"${args[@]}"}) || stop "$name was not deployed. What is printed above is there: put it into $file"
+    "${sign[@]}" ${args[@]+"${args[@]}"}) || stop "$name was not deployed. Addresses printed above, if any, are there: put them into your file"
   at=$(sed -n 's/.*"deployedTo": *"\([^"]*\)".*/\1/p' <<<"$out")
   [ -n "$at" ] || stop "$name: $out"
   printf -v "$var" %s "$at"
