@@ -2,11 +2,13 @@
 # Never put a private key or a recovery phrase here. Only public addresses.
 # Amounts of tokens are whole tokens. Times are in seconds.
 
+# The token is launched through Pons, so its address goes here and our own Token
+# contract is not used. The script checks the symbol, the supply and 18 decimals.
+TOKEN_AT=""
+TOKEN_SYMBOL="GRAD"
+TOKEN_SUPPLY="1000000000"
+# Only to make our own token instead, when TOKEN_AT is empty
 TOKEN_NAME=""
-TOKEN_SYMBOL=""
-# All tokens that will ever exist. More can never be made.
-TOKEN_SUPPLY=""
-# Gets all of them at the start
 TOKEN_HOLDER=""
 
 # Receives payments and what payouts leave over
@@ -40,7 +42,8 @@ BURN_SPEND_CAP=""
 BURN_CAP=""
 
 # If a deployment stopped halfway, put the addresses it printed here.
-TOKEN_AT=""
+# The Registry is on the main network already: put its address here, or a second
+# one is made.
 CHECKOUT_AT=""
 PAYOUTS_AT=""
 ESCROW_AT=""

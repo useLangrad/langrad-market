@@ -27,10 +27,11 @@ if [ "$file" != registry ]; then
 source "$file"
 
 need() { for n in "$@"; do [ -n "${!n:-}" ] || stop "$n is empty in $file"; done; }
-need TOKEN_NAME TOKEN_SYMBOL TOKEN_SUPPLY TOKEN_HOLDER TREASURY OWNER GUARDIAN PAYOUT_PROPOSER PAYOUT_APPROVER \
+[ -n "${TOKEN_AT:-}" ] || need TOKEN_NAME TOKEN_HOLDER
+need TOKEN_SYMBOL TOKEN_SUPPLY TREASURY OWNER GUARDIAN PAYOUT_PROPOSER PAYOUT_APPROVER \
   PAYOUT_BATCH_CAP PAYOUT_DAY_CAP ARBITER ESCROW_REVIEW ESCROW_ARBITER_TIME DEPOSIT_APPEAL DEPOSIT_ARBITER_TIME \
   DEPOSIT_COOLDOWN DEPOSIT_CAPS BURN_PROPOSER BURN_APPROVER_A BURN_APPROVER_B BURN_DELAY BURN_SPEND_CAP BURN_CAP
-for n in TOKEN_HOLDER TREASURY OWNER GUARDIAN PAYOUT_PROPOSER PAYOUT_APPROVER ARBITER BURN_PROPOSER BURN_APPROVER_A BURN_APPROVER_B; do
+for n in ${TOKEN_AT:+TOKEN_AT} $([ -n "${TOKEN_AT:-}" ] || echo TOKEN_HOLDER) TREASURY OWNER GUARDIAN PAYOUT_PROPOSER PAYOUT_APPROVER ARBITER BURN_PROPOSER BURN_APPROVER_A BURN_APPROVER_B; do
   [[ ${!n} =~ ^0x[0-9a-fA-F]{40}$ ]] || stop "$n is not an address"
   printf -v "$n" %s "$("$cast" to-check-sum-address "${!n}")"
 done
@@ -45,7 +46,7 @@ if [ "$mode" = send ]; then
   [ -z "$(git -C "$here" status --porcelain)" ] || stop "there are changes that are not committed"
   if [ $net = main ] && [ "$file" != registry ]; then
     # A lost or stolen key of one person must not be enough.
-    for n in OWNER TREASURY TOKEN_HOLDER; do
+    for n in OWNER TREASURY $([ -n "${TOKEN_AT:-}" ] || echo TOKEN_HOLDER); do
       [ "$(code "${!n}")" != 0x ] || stop "$n must be a wallet that needs several people (a contract), and ${!n} is not one"
     done
   fi
@@ -58,7 +59,8 @@ if [ "$mode" = send ]; then
     TOKEN_SYMBOL=registry
     echo "Only the Registry. It has no owner, holds no money, and anyone can use it."
   else
-    echo "Token:    $TOKEN_NAME ($TOKEN_SYMBOL), $TOKEN_SUPPLY in all, to $TOKEN_HOLDER"
+    if [ -n "${TOKEN_AT:-}" ]; then echo "Token:    $TOKEN_SYMBOL at $TOKEN_AT, there already"
+    else echo "Token:    $TOKEN_NAME ($TOKEN_SYMBOL), $TOKEN_SUPPLY in all, to $TOKEN_HOLDER"; fi
     echo "Owner:    $OWNER"
     echo "Treasury: $TREASURY"
   fi
@@ -70,7 +72,8 @@ elif [ "$mode" = try ]; then
   "$bin/anvil" --fork-url "$rpc" --host 127.0.0.1 --port $port --silent & copy=$!
   trap 'kill $copy 2>/dev/null' EXIT
   rpc=http://127.0.0.1:$port
-  for _ in $(seq 60); do "$cast" chain-id --rpc-url "$rpc" >/dev/null 2>&1 && break; sleep 0.5; done
+  for _ in $(seq 60); do kill -0 $copy 2>/dev/null || break; "$cast" chain-id --rpc-url "$rpc" >/dev/null 2>&1 && break; sleep 0.5; done
+  "$cast" chain-id --rpc-url "$rpc" >/dev/null 2>&1 || stop "the local copy did not start; the network may be busy, try again in a minute"
   # A public test key of Anvil, worth nothing, and only used on the local copy
   key=0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80
   from="$("$cast" wallet address $key)"
@@ -107,6 +110,19 @@ if [ "$file" = registry ]; then
   finish "The Registry is there, with exactly our code."
   exit
 fi
+is() { # ADDRESS QUESTION EXPECTED
+  local got; got=$("$cast" call --rpc-url "$rpc" "$1" "$2" | sed 's/ \[.*//; s/^"//; s/"$//')
+  [ "$got" = "$3" ] || stop "$2 at $1 says $got, not $3"
+}
+if [ -n "${TOKEN_AT:-}" ]; then # A wrong token could never be corrected later, so look first.
+  is "$TOKEN_AT" 'symbol()(string)' "$TOKEN_SYMBOL"
+  is "$TOKEN_AT" 'decimals()(uint8)' 18
+  # Anyone may have burned some of theirs, so less is fine and more is not.
+  now=$("$cast" call --rpc-url "$rpc" "$TOKEN_AT" 'totalSupply()(uint256)' | sed 's/ .*//')
+  [ "$(echo "$now > 0 && $now <= $(units "$TOKEN_SUPPLY")" | bc)" = 1 ] || stop "the supply of $TOKEN_AT is $now"
+  "$cast" code --rpc-url "$rpc" "$TOKEN_AT" | grep -q 42966c68 || stop "$TOKEN_AT cannot burn, which the Buyback needs"
+  there=1
+fi
 put Token TOKEN_AT "$TOKEN_NAME" "$TOKEN_SYMBOL" "$(units "$TOKEN_SUPPLY")" "$TOKEN_HOLDER"
 put Checkout CHECKOUT_AT "$TOKEN_AT" "$TREASURY"
 put Payouts PAYOUTS_AT "$TOKEN_AT" "$TREASURY" "$OWNER" "$GUARDIAN" "$PAYOUT_PROPOSER" "$PAYOUT_APPROVER" \
@@ -118,13 +134,9 @@ put Buyback BUYBACK_AT "$TOKEN_AT" "$OWNER" "$GUARDIAN" "$BURN_PROPOSER" "$BURN_
   "$BURN_DELAY" "$(units "$BURN_SPEND_CAP")" "$(units "$BURN_CAP")"
 
 # Ask the chain, not this script, whether everything is as it was written.
-is() { # ADDRESS QUESTION EXPECTED
-  local got; got=$("$cast" call --rpc-url "$rpc" "$1" "$2" | sed 's/ \[.*//; s/^"//; s/"$//')
-  [ "$got" = "$3" ] || stop "$2 at $1 says $got, not $3"
-}
-is "$TOKEN_AT" 'name()(string)' "$TOKEN_NAME"
+[ -z "${TOKEN_NAME:-}" ] || is "$TOKEN_AT" 'name()(string)' "$TOKEN_NAME"
 is "$TOKEN_AT" 'symbol()(string)' "$TOKEN_SYMBOL"
-is "$TOKEN_AT" 'totalSupply()(uint256)' "$(units "$TOKEN_SUPPLY")"
+[ -n "${there:-}" ] || is "$TOKEN_AT" 'totalSupply()(uint256)' "$(units "$TOKEN_SUPPLY")"
 for at in "$CHECKOUT_AT" "$PAYOUTS_AT" "$ESCROW_AT" "$COLLATERAL_AT" "$BUYBACK_AT"; do is "$at" 'token()(address)' "$TOKEN_AT"; done
 for at in "$CHECKOUT_AT" "$PAYOUTS_AT"; do is "$at" 'treasury()(address)' "$TREASURY"; done
 for at in "$PAYOUTS_AT" "$BUYBACK_AT"; do is "$at" 'owner()(address)' "$OWNER"; is "$at" 'guardian()(address)' "$GUARDIAN"; done

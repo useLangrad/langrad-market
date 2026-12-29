@@ -10,6 +10,18 @@
 4. Ask a lawyer about selling the token, daily units for holders, and burning.
 5. Deploy to the test network and use everything there for some weeks.
 
+## The token comes from Pons
+
+Decided on 29 December 2026: symbol GRAD, 1,000,000,000 tokens, launched through Pons. Its address goes into `TOKEN_AT`; our own `Token` contract is then not deployed.
+
+Tried on a local copy of the main network with tokens that others launched through the current Pons factory (`0x7eD598BcEf8bd9Edd8C97A195C6d13f40801EC7e`): payment through `Checkout` and `burn` work, the script accepts such a token, and there are 18 decimals and no way to make more. Tokens of the first Pons version have no `burn`; the script refuses them.
+
+What this means:
+
+- All tokens start on the sale curve of Pons. Nobody at Langrad holds any at the start. Tokens for the treasury, the holder fund or creators have to be bought.
+- Name, symbol and all rules of the token are fixed at the launch.
+- Deploy the other contracts only after the launch, when the address is known.
+
 ## Commands
 
 ```sh
