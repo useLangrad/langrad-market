@@ -8,7 +8,7 @@ use paid::{Books, PaidDoor, Received, Terms};
 use serde_json::{Value, json};
 use share::host::{Door, Open};
 use std::{
-    path::PathBuf,
+    path::{Path, PathBuf},
     process::{Child, Command, Stdio},
     time::Duration,
 };
@@ -36,6 +36,13 @@ impl Local {
             || std::env::home_dir().unwrap().join(".foundry/bin"),
             PathBuf::from,
         );
+        // Another program can take the free port before Anvil does.
+        (0..5)
+            .find_map(|_| Self::try_start(&tools))
+            .expect("the local chain did not start")
+    }
+
+    fn try_start(tools: &Path) -> Option<Self> {
         let free = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let port = free.local_addr().unwrap().port().to_string();
         drop(free);
@@ -44,18 +51,23 @@ impl Local {
             .stdout(Stdio::null())
             .spawn()
             .expect("Foundry is needed");
-        let me = Self {
+        let mut me = Self {
             url: format!("http://127.0.0.1:{port}"),
             run,
-            tools,
+            tools: tools.into(),
         };
         for _ in 0..100 {
-            if me.ask(&Ask::Block("latest")).is_ok() {
-                return me;
+            // It ends at once when the port is taken; someone else may answer there.
+            let answers = me.ask(&Ask::Block("latest")).is_ok();
+            if me.run.try_wait().unwrap().is_some() {
+                return None;
+            }
+            if answers {
+                return Some(me);
             }
             std::thread::sleep(Duration::from_millis(100));
         }
-        panic!("the local chain did not start");
+        None
     }
 
     fn cast(&self, args: &[&str]) -> Result<String> {
