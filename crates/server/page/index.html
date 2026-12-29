@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>Langrad market</title>
+<link rel="stylesheet" href="/market.css">
+<header>
+  <a class="brand" href="/">Langrad market</a>
+  <span id="account"></span>
+  <button id="sign">Sign in with a wallet</button>
+</header>
+<main>
+  <p id="say" role="status" hidden></p>
+  <section>
+    <h1>Trained workers</h1>
+    <p>Each one was looked at by a reviewer. A review is no promise that it is good or safe for your work.</p>
+    <form id="search"><label for="words">Search</label><input id="words" type="search" maxlength="60"><button>Search</button></form>
+    <div id="workers"></div>
+  </section>
+  <section id="credits" class="mine" hidden>
+    <h2>Credits</h2>
+    <p id="pass"></p>
+    <button id="claim">Get today's included units</button>
+    <form id="buy"><label for="dollars">Buy credits, in dollars</label><input id="dollars" inputmode="decimal" value="10"><button>Buy with the token</button></form>
+    <p id="closed" class="soft" hidden>Buying credits is not open yet.</p>
+  </section>
+  <section class="mine" hidden><h2>Bought</h2><div id="licences"></div></section>
+  <section class="mine" hidden>
+    <h2>Sell a worker</h2>
+    <p id="earned"></p>
+    <form id="creator"><label for="name">Your name as a creator. It cannot be changed.</label><input id="name" maxlength="40" required><button>Use this name</button></form>
+    <form id="submit" hidden>
+      <label for="worker">Name of the worker</label><input id="worker" maxlength="40" required>
+      <label for="about">What it does, and how you tested it</label><textarea id="about" maxlength="4000" required></textarea>
+      <label for="terms">What a buyer may do with it</label><textarea id="terms" maxlength="20000" required></textarea>
+      <label for="file">The trained file (safetensors, up to 256 MB)</label><input id="file" type="file" accept=".safetensors" required>
+      <p class="soft">A worker can repeat what is in your corrections. Do not sell one that learned something private.</p>
+      <button>Hand in for review</button>
+    </form>
+    <div id="work"></div>
+  </section>
+  <section id="reviews" hidden><h2>Waiting for review</h2><div id="queue"></div></section>
+  <section id="disputed" hidden><h2>Disputes</h2><div id="disputes"></div></section>
+  <section id="paying" hidden><h2>Payouts</h2><button id="propose">Propose a payout of everything that is ready</button><div id="payouts"></div></section>
+</main>
+<footer><p id="token"></p><p>Everything sent on the chain is public for ever. This page never asks for the key or the recovery phrase of a wallet.</p></footer>
+<script src="/market.js"></script>
+</html>

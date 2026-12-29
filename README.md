@@ -9,6 +9,8 @@ Credits, the marketplace, earnings and the contracts for [Langrad](https://githu
 | `contracts` | Token, checkout, payouts, escrow, deposits, registry and burning, in Solidity ([who may do what](contracts/README.md)) |
 | `crates/market` | The books: sign-in, daily units, credits, workers for sale, earnings, payouts |
 | `crates/paid` | Sharing a worker whose answers cost tokens ([guide](docs/paid-answers.md)) |
+| `crates/server` | The website of the market, and the operator's commands |
+| `token.address` | The address of the token, empty until the launch ([then what?](docs/launch.md)) |
 | `docs` | [How money moves, and the limits today](docs/market.md), [putting it on a chain](docs/deploy.md) |
 
 ## Tests

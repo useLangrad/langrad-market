@@ -32,10 +32,10 @@ use std::{
 )]
 struct Args {
     worker: String,
-    /// Address of the token's contract. Copy it from where you launched the
-    /// token, never from a search or a message.
+    /// Address of the token's contract. Without it, the official one is used
+    /// as soon as it is launched.
     #[arg(long)]
-    token: String,
+    token: Option<String>,
     /// Your own wallet; payments go straight there
     #[arg(long)]
     wallet: String,
@@ -108,7 +108,18 @@ fn main() -> Result<()> {
     let key = key(&home, &a.worker)?;
     let node = Service::new(network.service())?;
     let me = key.public();
-    let terms = Terms::new(&node, &me, &a.token, &a.wallet, &a.price, a.answers)?;
+    let token = match a.token {
+        Some(t) => t,
+        None => {
+            let official = include_str!("../../../token.address").trim();
+            ensure!(
+                !official.is_empty() && !a.test_network,
+                "there is no official token here yet; name one with --token"
+            );
+            official.to_string()
+        }
+    };
+    let terms = Terms::new(&node, &me, &token, &a.wallet, &a.price, a.answers)?;
     println!("Price     {}", terms.line());
     println!("Network   {}", network.name());
     println!(

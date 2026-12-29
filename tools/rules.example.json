@@ -1,0 +1,17 @@
+{
+  "site": "",
+  "chain": 4663,
+  "token": "",
+  "checkout": "",
+  "payouts": "",
+  "unit": 0,
+  "levels": [],
+  "paid": {"creator": 0, "compute": 0, "langrad": 0, "fund": 0},
+  "sponsored": {"creator": 0, "compute": 0, "langrad": 0, "fund": 0},
+  "sale": {"creator": 0, "compute": 0, "langrad": 0, "fund": 0},
+  "hold": 0,
+  "least_payout": 0,
+  "review": 0,
+  "quote": 0,
+  "fresh": 0
+}

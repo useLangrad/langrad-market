@@ -6,6 +6,7 @@
 pub mod catalog;
 pub mod hire;
 pub mod ledger;
+pub mod lists;
 pub mod onchain;
 pub mod pass;
 pub mod pay;
@@ -67,7 +68,8 @@ pub struct Policy {
     /// Where people sign in, and the number of the chain
     pub site: String,
     pub chain: u64,
-    /// Addresses of the token and of the contracts that take payments and pay out
+    /// Addresses of the token and of the contracts that take payments and pay
+    /// out. Each is empty until it exists; what needs it is refused until then.
     pub token: String,
     pub checkout: String,
     pub payouts: String,
@@ -122,11 +124,35 @@ impl Policy {
                 && self.levels.iter().all(|l| l.from > 0 && l.daily_units >= 0),
             "levels must go from the lowest to the highest"
         );
-        chain::value::address(&self.token)?;
-        chain::value::address(&self.checkout)?;
-        chain::value::address(&self.payouts)?;
+        for at in [&self.token, &self.checkout, &self.payouts] {
+            if !at.is_empty() {
+                chain::value::address(at)?;
+            }
+        }
+        ensure!(
+            !self.token.is_empty() || (self.checkout.is_empty() && self.payouts.is_empty()),
+            "the contracts for payments need the address of the token"
+        );
         Ok(())
     }
+}
+
+/// The official token, from the one file that names it. Empty until it is
+/// launched; `tools/set-token.sh` writes it after looking at the chain.
+pub fn official_token() -> &'static str {
+    include_str!("../../../token.address").trim()
+}
+
+/// The address, or a clear no while there is none
+pub(crate) fn there(at: &str) -> Result<&str> {
+    ensure!(
+        !at.is_empty(),
+        refuse(
+            "closed",
+            "this opens when the token and its contracts are there"
+        )
+    );
+    Ok(at)
 }
 
 pub struct Market(pub(crate) Connection);
