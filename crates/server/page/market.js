@@ -1,7 +1,14 @@
 "use strict";
 // Texts of strangers only ever become text, never HTML.
 const $ = (id) => document.getElementById(id);
-const say = (text) => { $("say").textContent = text; $("say").hidden = !text; };
+let quiet;
+const say = (text) => {
+  clearTimeout(quiet);
+  $("say").textContent = text; $("say").hidden = !text;
+  // Above an open dialog, which would cover it
+  (document.querySelector("dialog[open]") ?? document.body).append($("say"));
+  if (text) quiet = setTimeout(() => { $("say").hidden = true; }, Math.max(8000, text.length * 110));
+};
 const put = (parent, tag, text, does) => {
   const e = document.createElement(tag);
   if (text !== undefined) e.textContent = text;
@@ -9,6 +16,22 @@ const put = (parent, tag, text, does) => {
   parent.append(e);
   return e;
 };
+const box = (parent, tag, className, text) => { const e = put(parent, tag, text); e.className = className; return e; };
+const pill = (parent, text, does, ghost) => { const b = put(parent, "button", text, does); b.type = "button"; b.className = ghost ? "pill ghost" : "pill"; return b; };
+
+/// Asks in a window of the page. `extra` is a box to tick, if there is one.
+const sure = (text, yes, more = "", extra) => new Promise((done) => {
+  const d = $("sure"), at = $("sure-more");
+  $("sure-text").textContent = text; $("sure-yes").textContent = yes; $("sure-no").textContent = "Cancel";
+  at.replaceChildren();
+  if (more) box(at, "p", "soft", more);
+  let tick;
+  if (extra) { const l = box(at, "label", "check"); tick = put(l, "input"); tick.type = "checkbox"; l.append(extra); }
+  d.returnValue = "no";
+  d.onclose = () => done(d.returnValue === "yes" && { extra: !!tick?.checked });
+  d.showModal();
+  $("sure-no").focus();
+});
 const usd = (n) => "$" + (n / 1e6).toFixed(n % 10000 ? 6 : 2).replace(/(\.\d\d\d*?)0+$/, "$1");
 // Billionths of a token as text, without losing any place
 const coins = (n) => { const b = BigInt(n), rest = String(b % 1000000000n).padStart(9, "0").replace(/0+$/, ""); return `${b / 1000000000n}${rest ? "." + rest : ""} GRAD`; };
@@ -72,12 +95,12 @@ $("sign").onclick = () => run($("sign"), async () => {
 $("claim").onclick = () => run($("claim"), async () => { await api("claim", {}); await load(); });
 const form = (id, does) => { $(id).onsubmit = (e) => { e.preventDefault(); run(e.submitter ?? $(id), does); }; };
 
-form("search", () => workers());
+form("search", async () => { await workers(); $("find").scrollIntoView(); });
 form("buy", async () => {
   const from = await wallet();
   const { quote, calls } = await api("quote", { usd: millionths($("dollars").value) });
   if (from.toLowerCase() !== quote.wallet) throw new Error("Choose the wallet you signed in with: " + quote.wallet);
-  if (!confirm(`Pay ${coins(quote.tokens)} for ${usd(quote.usd)} of credits? Your wallet asks twice: for permission and for the payment.`)) return;
+  if (!await sure(`Pay ${coins(quote.tokens)} for ${usd(quote.usd)} of credits?`, "Pay", "Your wallet asks twice: for permission and for the payment.")) return;
   for (const call of calls) {
     if (Date.now() / 1000 > quote.until - 60) throw new Error("This price has ended. Nothing more was sent; start again.");
     await send(from, call);
@@ -96,14 +119,61 @@ $("propose").onclick = () => run($("propose"), async () => {
 });
 
 const size = (n) => (n >= 1e9 ? (n / 1e9).toFixed(1) + " GB" : Math.ceil(n / 1e6) + " MB");
-const right = (x) => `${x.after} of ${x.total} general questions right, ${x.before} before it was trained`;
-/// Where it comes from and what the tests said
-const facts = (c, w) => {
-  if (w.base) put(c, "p", `Trained on ${w.base.name} (${w.base.license}, ${size(w.base.bytes)})`);
-  if (w.tests) put(c, "p", `Its creator measured: ${right(w.tests)}.`);
-  put(c, "p", w.checked ? `A reviewer measured: ${right(w.checked)}.` : "No reviewer has tested it yet.");
+/// The same questions, before and after the training
+const bars = (at, x, who) => {
+  const b = box(at, "div", "bars");
+  b.role = "img"; b.ariaLabel = `${who}: ${x.after} of ${x.total} general questions right, ${x.before} before it was trained.`;
+  for (const [name, n, now] of [["Before", x.before], ["Now", x.after, true]]) {
+    const c = now ? "now" : "";
+    box(b, "span", c, name);
+    put(box(b, "i", c), "b").style.setProperty("--w", (100 * n) / x.total + "%");
+    box(b, "span", c, `${n}/${x.total}`);
+  }
 };
-const code = new URLSearchParams(location.search).get("link");
+/// "mira/lumen-helper@v1" in its parts
+const parts = (id) => { const [, by, name, v] = /^(?:(.*)\/)?(.*?)(?:@(.*))?$/.exec(id); return { by, name, v }; };
+const cover = (at, id, price, tag, open) => {
+  const c = box(at, "div", "cover"), top = box(c, "div", "top"), low = put(c, "div"), p = parts(id);
+  c.prepend(living(p.by + "/" + p.name));
+  box(top, "span", "chip", tag);
+  if (price) box(top, "span", "chip price", price);
+  const h = put(low, open ? "h3" : "h2", open ? undefined : p.name);
+  if (open) { const b = put(h, "button", p.name); b.type = "button"; b.onclick = open; } else h.id = "more-name";
+  box(low, "p", "by", `by ${p.by}${p.v ? " · " + p.v : ""}`);
+  return c;
+};
+const good = (at, i, id, price, tag, open) => {
+  const c = box(at, "article", "good");
+  c.ariaLabel = id; c.style.setProperty("--i", Math.min(i, 8));
+  cover(c, id, price, tag, open);
+  return box(c, "div", "body");
+};
+const empty = (at, which, title, text) => { const e = box(at, "div", "empty"); e.append(living(title, which)); put(e, "h3", title); if (text) put(e, "p", text); };
+const price = (w) => {
+  const all = (w.offers ?? []).map((o) => o.price);
+  if (!all.length) return "";
+  const least = Math.min(...all);
+  return (all.length > 1 && Math.max(...all) !== least ? "from " : "") + (least ? usd(least) : "Free");
+};
+/// Everything about one worker, in a window
+const more = (w, acts) => {
+  const d = $("more"), close = () => d.close();
+  d.replaceChildren();
+  const x = pill(cover(d, w.id, price(w), w.base ? w.base.name : "worker").querySelector(".top"), "Close", undefined, true);
+  x.onclick = close;
+  const c = box(d, "div", "body");
+  box(c, "p", "about", w.about);
+  if (acts) acts(box(c, "div", "offers"));
+  const t = put(c, "div"); put(t, "h3", "What the tests said");
+  box(t, "p", "note", `The same ${(w.tests ?? w.checked)?.total ?? 100} general questions, with and without what it learned. They show damage, not how good it is at its own task.`);
+  for (const [who, v] of [["Its creator measured", w.tests], ["A reviewer measured", w.checked]]) { box(t, "p", "label", v ? who : `${who}: nothing yet`).style.margin = "14px 0 8px"; if (v) bars(t, v, who); }
+  if (w.base) { const b = put(c, "div"); put(b, "h3", "Trained on"); box(b, "p", "note", `${w.base.name}, licence ${w.base.license}, ${size(w.base.bytes)}. Langrad downloads it by itself if you do not have it.`); }
+  const l = put(c, "div"); put(l, "h3", "What you may do with it"); box(l, "p", "terms", w.terms);
+  put(put(l, "p"), "code", "SHA-256 " + w.digest);
+  d.onclick = (e) => { if (e.target === d) close(); };
+  d.showModal(); d.scrollTop = 0;
+};
+let code = new URLSearchParams(location.search).get("link");
 const linking = async () => {
   $("link").hidden = !code;
   if (!code) return;
@@ -112,6 +182,7 @@ const linking = async () => {
 };
 $("allow").onclick = () => run($("allow"), async () => {
   await api("link/allow", { code });
+  code = null; // it works once
   history.replaceState(null, "", "/");
   await load();
   $("link").hidden = true;
@@ -119,38 +190,48 @@ $("allow").onclick = () => run($("allow"), async () => {
 });
 
 const LENGTH = (days) => (days ? `for ${days} days` : "for ever");
+const buy = async (w, o) => {
+  if (!me) throw new Error("Sign in with your wallet first.");
+  const what = `${o.kind} licence, ${LENGTH(o.days)}`;
+  const yes = await sure(o.price ? `Buy ${w.id} for ${usd(o.price)} of your credits?` : `Get ${w.id} for free?`, o.price ? "Buy" : "Get it", what,
+    o.days !== null && o.price > 0 && `Also pay ${usd(o.price)} again every ${o.days} days, until I stop it`);
+  if (!yes) return;
+  await api("buy", { offer: o.id, price: o.price, renew: yes.extra, key: crypto.randomUUID() });
+  $("more").close();
+  await load();
+  $("yours").scrollIntoView();
+  say("It is yours. In Langrad, open Market and add it to your workers.");
+};
 const workers = async () => {
-  const all = await api("workers?q=" + encodeURIComponent($("words").value)), at = $("workers");
+  const words = $("words").value.trim(), all = await api("workers?q=" + encodeURIComponent(words)), at = $("workers");
   at.replaceChildren();
-  if (!all.length) put(at, "p", "Nothing is offered yet.");
-  for (const w of all) {
-    const c = put(at, "div");
-    c.className = "card";
-    put(c, "h3", w.id); put(c, "p", w.about); facts(c, w);
-    const t = put(c, "details"); put(t, "summary", "Terms and file"); put(t, "p", w.terms); put(t, "p", "SHA-256 " + w.digest);
-    for (const o of w.offers) put(c, "button", `${o.kind}, ${LENGTH(o.days)}: ${o.price ? usd(o.price) : "free"}`, async () => {
-      if (!me) throw new Error("Sign in with your wallet first.");
-      if (!confirm(`Buy ${w.id} (${o.kind}, ${LENGTH(o.days)}) for ${usd(o.price)} of your credits?`)) return;
-      const renew = o.days !== null && o.price > 0 && confirm(`Also pay ${usd(o.price)} again every ${o.days} days, until you stop it? Cancel means only once.`);
-      await api("buy", { offer: o.id, price: o.price, renew, key: crypto.randomUUID() });
-      await load();
-      say("It is yours. You find it under Bought.");
-    });
-  }
+  $("count").textContent = all.length ? `${all.length} ${all.length === 1 ? "worker" : "workers"}${words ? ` for “${words}”` : ""}` : "";
+  if (!all.length) return words ? empty(at, "walk", "Nothing found.", "Try another word.") : empty(at, "work", "Nothing is offered yet.", "The first worker could be yours: teach one in Langrad and hand it in.");
+  all.forEach((w, i) => {
+    const open = () => more(w, (at) => { for (const o of w.offers) {
+      const r = box(at, "div", "row"), t = put(r, "div");
+      put(t, "b", o.price ? usd(o.price) : "Free"); box(t, "p", "note", `${o.kind} licence, ${LENGTH(o.days)}`);
+      pill(r, o.price ? "Buy" : "Get it", () => buy(w, o));
+    } });
+    const c = good(at, i, w.id, price(w), w.base ? w.base.name : "worker", open);
+    box(c, "p", "about", w.about);
+    const x = w.checked ?? w.tests;
+    if (x) bars(c, x, w.checked ? "A reviewer measured" : "Its creator measured");
+  });
 };
 
 const offerForm = (c, w) => {
-  const kind = put(c, "select"), price = put(c, "input"), days = put(c, "input");
+  const l = box(c, "div", "line"), kind = put(l, "select"), price = put(l, "input"), days = put(l, "input"), acts = box(c, "div", "acts");
   for (const k of ["personal", "commercial"]) put(kind, "option", k);
   kind.ariaLabel = "Kind of licence";
-  price.placeholder = price.ariaLabel = "Price in dollars, 0 is free"; days.placeholder = days.ariaLabel = "Days, empty is for ever";
-  put(c, "button", "Offer it", async () => {
+  price.placeholder = price.ariaLabel = "Dollars, 0 is free"; days.placeholder = days.ariaLabel = "Days, or empty";
+  pill(acts, "Offer it", async () => {
     await api("offer", { version: w.version, kind: kind.value, price: millionths(price.value), days: days.value ? Number(days.value) : null, seats: 1 });
     await load();
     await workers();
     say("Offered.");
   });
-  put(c, "button", "Stop offering it", async () => { if (confirm("Stop offering " + w.id + "? What was sold stays valid.")) { await api("withdraw", { id: w.version }); await load(); await workers(); } });
+  pill(acts, "Stop offering it", async () => { if (await sure("Stop offering " + w.id + "?", "Stop offering it", "What was sold stays valid.")) { await api("withdraw", { id: w.version }); await load(); await workers(); } }, true);
 };
 
 const load = async () => {
@@ -165,66 +246,74 @@ const load = async () => {
   await linking().catch((e) => { $("link").hidden = true; say(e.message); });
   if (!me) return;
   $("account").textContent = me.creator ?? "";
-  $("pass").textContent = `Credits: ${usd(me.pass.bought)}. Included units today: ${me.pass.left} of ${me.pass.units} (${me.pass.level}).`;
+  $("bought").textContent = usd(me.pass.bought);
+  $("pass").textContent = `Included units today: ${me.pass.left} of ${me.pass.units} (${me.pass.level}).`;
   $("creator").hidden = !!me.creator; $("submit").hidden = !me.creator;
-  $("earned").textContent = `Earned: ${usd(me.earned.waiting)} waiting, ${usd(me.earned.ready)} ready, ${usd(me.earned.paid)} paid out.`;
+  const e = $("earned"); e.replaceChildren();
+  for (const [n, what] of [[me.earned.paid, "paid out"], [me.earned.ready, "ready to be paid"], [me.earned.waiting, "waiting"]]) { const p = put(e, "p"); put(p, "b", usd(n)); put(p, "span", what); }
 
   const l = $("licences"); l.replaceChildren();
-  if (!me.licences.length) put(l, "p", "Nothing yet.");
-  for (const x of me.licences) {
-    const c = put(l, "div"); c.className = "card";
-    put(c, "h3", x.worker); put(c, "p", `${x.kind}, ${x.until ? "until " + new Date(x.until * 1000).toLocaleString() : "for ever"}${x.state === "blocked" ? ". Blocked because it is not safe" : ""}`);
-    const a = put(c, "a", "Download"); a.href = "/api/file?licence=" + x.id;
-    if (x.renew) put(c, "button", "Do not renew", async () => { await api("stop-renewal", { id: x.id }); await load(); });
-    if (x.source) put(c, "button", "Dispute the payment", async () => { if (confirm("Ask a person to decide about this payment?")) { await api("dispute", { source: x.source }); say("A person will decide."); } });
-  }
+  if (!me.licences.length) empty(l, "hand", "Nothing yet.", "What you get from the market is listed here.");
+  me.licences.forEach((x, i) => {
+    const blocked = x.state === "blocked", ended = x.until && x.until * 1000 < Date.now();
+    const c = good(l, i, x.worker, "", `${x.kind} licence`);
+    box(c, "p", "note", blocked ? "Blocked, because it is not safe. Do not use it." : ended ? "Ended" : x.until ? "Until " + new Date(x.until * 1000).toLocaleString() : "For ever");
+    const acts = box(c, "div", "acts");
+    if (!blocked && !ended) { const a = box(acts, "a", "pill ghost", "Download the file"); a.href = "/api/file?licence=" + x.id; }
+    if (x.renew) pill(acts, "Do not renew", async () => { await api("stop-renewal", { id: x.id }); await load(); }, true);
+    if (x.source) pill(acts, "Dispute the payment", async () => { if (await sure("Ask a person to decide about this payment?", "Ask")) { await api("dispute", { source: x.source }); say("A person will decide."); } }, true);
+  });
   const a = $("apps"); a.replaceChildren();
-  if (!me.apps.length) put(a, "p", "None yet. In Langrad, open Market and choose Connect.");
+  if (!me.apps.length) box(a, "p", "soft", "None yet. In Langrad, open Market and choose “Connect this computer”.");
   for (const x of me.apps) {
-    const c = put(a, "div"); c.className = "card";
-    put(c, "h3", x.name); put(c, "p", "since " + new Date(x.created * 1000).toLocaleDateString());
-    put(c, "button", "Disconnect", async () => { await api("link/remove", { id: x.id }); await load(); });
+    const c = box(a, "div", "row"), t = put(c, "div");
+    put(t, "p", x.name); box(t, "p", "note", "since " + new Date(x.created * 1000).toLocaleDateString());
+    pill(c, "Disconnect", async () => { await api("link/remove", { id: x.id }); await load(); }, true);
   }
   const w = $("work"); w.replaceChildren();
   me.work.forEach((x, i) => {
-    const c = put(w, "div"); c.className = "card";
-    put(c, "h3", x.id); put(c, "p", { review: me.uploaded[i] ? "Waiting for review" : "The file did not arrive: hand it in again from Langrad", active: "Offered", refused: "Refused", withdrawn: "Not offered any more", blocked: "Blocked" }[x.state] + (x.note ? `: ${x.note}` : ""));
+    const c = good(w, i, x.id, "", { review: "In review", active: "On the market", refused: "Refused", rejected: "Refused", withdrawn: "Not offered", blocked: "Blocked" }[x.state] ?? x.state);
+    if (x.state === "review") box(c, "p", "note", me.uploaded[i] ? "A reviewer tests it next." : "The file did not arrive: hand it in again from Langrad.");
+    if (x.note) box(c, "p", "note", x.note);
     if (x.state === "active") offerForm(c, x);
   });
   if (role("reviewer")) {
     const at = $("queue"); at.replaceChildren();
-    for (const x of await api("queue")) {
-      const c = put(at, "div"); c.className = "card";
-      put(c, "h3", x.id); put(c, "p", x.about); facts(c, x); put(c, "p", x.terms);
-      if (!x.checked) put(c, "p", `Test it first: langrad market check ${x.version}`); put(c, "p", "SHA-256 " + x.digest);
-      const a = put(c, "a", "Download the file"); a.href = "/api/file?version=" + x.version;
+    const all = await api("queue");
+    if (!all.length) empty(at, "two", "Nothing is waiting.");
+    all.forEach((x, i) => {
+      const c = good(at, i, x.id, "", x.checked ? "Tested by you" : "Not tested yet", () => more(x));
+      box(c, "p", "about", x.about);
+      if (x.checked) bars(c, x.checked, "A reviewer measured"); else { box(c, "p", "note", "Test it in Langrad first, on the page Market or with"); put(c, "code", `langrad market check ${x.version}`); }
       const note = put(c, "input"); note.placeholder = note.ariaLabel = "Note for the creator";
-      for (const good of [true, false]) put(c, "button", good ? "Allow" : "Refuse", async () => { await api("review", { version: x.version, digest: x.digest, good, note: note.value }); await load(); await workers(); });
-    }
+      const acts = box(c, "div", "acts");
+      for (const ok of [true, false]) pill(acts, ok ? "Allow" : "Refuse", async () => { await api("review", { version: x.version, digest: x.digest, good: ok, note: note.value }); await load(); await workers(); say(ok ? "Allowed. Others can find it now." : "Refused."); }, !ok);
+      const a = box(acts, "a", "pill ghost", "File"); a.href = "/api/file?version=" + x.version;
+    });
   }
   if (role("arbiter")) {
     const at = $("disputes"); at.replaceChildren();
     for (const x of await api("disputes")) {
-      const c = put(at, "div"); c.className = "card";
-      put(c, "h3", `${x.source}: ${usd(x.amount)}`);
-      for (const pay_back of [true, false]) put(c, "button", pay_back ? "Pay the buyer back" : "The payment stays", async () => { await api("decide", { source: x.source, pay_back }); await load(); });
+      const c = box(at, "div", "row"), acts = (put(c, "h3", `${x.source}: ${usd(x.amount)}`), box(c, "div", "acts"));
+      for (const pay_back of [true, false]) pill(acts, pay_back ? "Pay the buyer back" : "The payment stays", async () => { await api("decide", { source: x.source, pay_back }); await load(); }, !pay_back);
     }
   }
   if (role("payer")) {
     const at = $("payouts"); at.replaceChildren();
     for (const x of await api("payouts")) {
-      const c = put(at, "div"); c.className = "card";
-      put(c, "h3", `Payout ${x.id}: ${x.state}`); put(c, "p", `${usd(x.usd)}, ${coins(x.tokens)}, ${x.people} people${x.tx ? "\n" + x.tx : ""}`);
-      if (x.state === "proposed") put(c, "button", "Approve", async () => { await api("payout/approve", { id: x.id }); await load(); });
-      if (["proposed", "approved"].includes(x.state)) put(c, "button", "Cancel", async () => { await api("payout/cancel", { id: x.id }); await load(); });
-      if (["approved", "submitted"].includes(x.state)) put(c, "button", "Show the list and the calls to sign", async () => {
+      const c = box(at, "div", "row"), t = put(c, "div"), acts = box(c, "div", "acts");
+      put(t, "h3", `Payout ${x.id}: ${x.state}`); put(t, "p", `${usd(x.usd)}, ${coins(x.tokens)}, ${x.people} people${x.tx ? "\n" + x.tx : ""}`);
+      if (x.state === "proposed") pill(acts, "Approve", async () => { await api("payout/approve", { id: x.id }); await load(); });
+      if (["proposed", "approved"].includes(x.state)) pill(acts, "Cancel", async () => { await api("payout/cancel", { id: x.id }); await load(); });
+      if (["approved", "submitted"].includes(x.state)) pill(acts, "Show the list and the calls to sign", async () => {
         const { calls, lines } = await api("payout/calls", { id: x.id });
-        const box = put(c, "div");
-        for (const n of lines) put(box, "p", `${n.wallet}: ${coins(n.tokens)}`);
+        const list = box(c, "div", "list");
+        for (const n of lines) put(list, "p", `${n.wallet}: ${coins(n.tokens)}`);
         const who = { propose: "Sign as the proposer", approve: "Sign as the approver", execute: "Pay it out" };
-        for (const call of calls) put(box, "button", who[call.what], async () => { say("Sent: " + await send(await wallet(), call)); });
+        for (const call of calls) pill(list, who[call.what], async () => { say("Sent: " + await send(await wallet(), call)); });
       });
     }
   }
 };
+$("hero").prepend(living("Langrad market", "person"));
 load().then(workers).catch((e) => say(e.message));

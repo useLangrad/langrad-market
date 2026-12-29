@@ -493,6 +493,12 @@ fn versions_reviews_and_blocking() {
         "invalid"
     );
     w.m.checked(w.boss, two, HASH, &found).unwrap();
+    // A price can wait with it, and nobody can buy before the review.
+    let early = w.m.offer(w.maker, two, Kind::Personal, 0, None, 1).unwrap();
+    assert_eq!(
+        code(w.m.buy(w.user, early, 0, false, "early-key", NOW)),
+        "denied"
+    );
     assert_eq!(code(w.m.review(w.boss, two, HASH2, true, "")), "conflict");
     w.m.give_role(w.maker, "reviewer").unwrap();
     assert_eq!(code(w.m.review(w.maker, two, HASH, true, "")), "denied");

@@ -48,6 +48,7 @@ pub struct Licence {
     pub source: String,
     /// Of the version: a blocked one cannot be used any more
     pub state: String,
+    pub digest: String,
 }
 
 #[derive(Debug, Serialize, PartialEq)]
@@ -199,7 +200,7 @@ impl Market {
 
     pub fn licences(&self, account: i64) -> Result<Vec<Licence>> {
         let mut q = self.0.prepare(
-            "SELECT l.id, v.listing || '@v' || v.n, v.id, l.kind, l.price, l.until, l.renew, l.source, v.state
+            "SELECT l.id, v.listing || '@v' || v.n, v.id, l.kind, l.price, l.until, l.renew, l.source, v.state, v.digest
              FROM licences l JOIN versions v ON v.id = l.version
              WHERE l.account = ? ORDER BY l.id DESC LIMIT 200",
         )?;
@@ -215,6 +216,7 @@ impl Market {
                 renew: r.get(6)?,
                 source: if price == 0 { String::new() } else { r.get(7)? },
                 state: r.get(8)?,
+                digest: r.get(9)?,
             })
         })?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)

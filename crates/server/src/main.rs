@@ -214,12 +214,19 @@ fn one(app: &App, mut r: tiny_http::Request, visitor: Option<&str>) {
     );
     let mut heads = vec![
         ("Content-Type", a.kind.to_string()),
-        ("Cache-Control", "no-store".into()),
+        (
+            "Cache-Control",
+            match a.body {
+                Body::Fixed(_) => "public, max-age=86400".into(),
+                _ => "no-store".into(),
+            },
+        ),
         ("X-Content-Type-Options", "nosniff".into()),
         ("Referrer-Policy", "no-referrer".into()),
         (
             "Content-Security-Policy",
             "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; \
+             img-src 'self'; font-src 'self'; \
              base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
                 .into(),
         ),
@@ -230,6 +237,7 @@ fn one(app: &App, mut r: tiny_http::Request, visitor: Option<&str>) {
             let n = t.len();
             (Box::new(std::io::Cursor::new(t)), Some(n))
         }
+        Body::Fixed(b) => (Box::new(b), Some(b.len())),
         Body::File(f, name) => {
             heads.push((
                 "Content-Disposition",

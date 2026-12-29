@@ -18,9 +18,16 @@ Every amount goes from one account to another, and no account can go below zero.
 
 Nobody can review their own version, decide their own dispute, approve their own payout or earn from their own calls.
 
+## The way of a worker
+
+1. A person connects Langrad on their computer: it shows a code, they allow it on the website. Of its secret only a digest is kept. It can hand in, test and fetch, and take free licences. Money, reviews and decisions need the person on the website.
+2. Langrad hands in the trained file with the manifest of its base model, which must be on huggingface.co or langrad.com, what the creator measured, and the first offer.
+3. A reviewer tests the file in Langrad (`langrad market check`). Without that result nobody can allow it.
+4. A buyer gets the licence on the website, or in Langrad if it is free, and Langrad fetches the file and the base model.
+
 ## Limits today
 
-- `crates/server` is a website for it ([how to open it](launch.md)). It is not running anywhere yet, and not connected to the app.
+- `crates/server` is a website for it ([how to open it](launch.md)). It is not running anywhere yet. Langrad connects to it with `langrad market` and its page *Market*.
 - No card payments.
 - Related accounts of one person are found only when they are the same account. Someone with two wallets can still use their own worker with included units.
 - The operator chooses which computer ran a call and how much was used; checking that independently is not built.

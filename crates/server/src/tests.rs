@@ -67,6 +67,7 @@ impl Place {
             NOW,
         );
         let v = match a.body {
+            Body::Fixed(_) => Value::Null,
             Body::Text(t) => serde_json::from_str(&t).unwrap_or(Value::Null),
             Body::File(mut f, _) => {
                 let mut all = Vec::new();
@@ -377,4 +378,74 @@ fn a_connected_program_can_hand_in_but_not_spend_or_decide() {
     );
     assert_eq!(p.by_app(app, "POST", "/api/link/leave", &none).0, 200);
     assert_eq!(p.by_app(app, "GET", "/api/me", &none).0, 401);
+}
+
+/// Bought on the page, fetched by the program, earned by the creator.
+#[test]
+fn a_paid_worker_is_fetched_by_the_buyers_program_and_earns_something() {
+    let p = place();
+    let [maker, reviewer, buyer] = [1, 2, 3].map(|n| p.person(n));
+    p.role(2, "reviewer");
+    let (file, digest) = worker();
+    p.post("/api/creator", &maker, &json!({"name": "mira"}));
+    let mut package = package(&digest);
+    package["offer"] = json!({"kind": "personal", "price": 4_000_000, "days": 30, "seats": 1});
+    let version = p.post("/api/submit", &maker, &package).1["version"].clone();
+    p.ask("PUT", &format!("/api/file/{digest}"), &maker, &file);
+    let results = json!({"version": version, "digest": digest, "tests": package["tests"]});
+    p.post("/api/checked", &reviewer, &results);
+    let yes = json!({"version": version, "digest": digest, "good": true, "note": ""});
+    assert_eq!(p.post("/api/review", &reviewer, &yes).0, 200);
+
+    let (_, l) = p.by_app(None, "POST", "/api/link/start", &json!({"name": "Mac"}));
+    p.post("/api/link/allow", &buyer, &json!({"code": l["code"]}));
+    let secret = json!({"secret": l["secret"]});
+    let app = p.by_app(None, "POST", "/api/link/finish", &secret).1["app"].clone();
+    let offer = p.ask("GET", "/api/workers", "", b"").1[0]["offers"][0].clone();
+    assert_eq!(offer["price"], 4_000_000);
+    let buy = json!({"offer": offer["id"], "price": 4_000_000, "renew": false, "key": "12345678"});
+    assert_eq!(p.by_app(app.as_str(), "POST", "/api/buy", &buy).0, 403);
+    assert_eq!(p.post("/api/buy", &buyer, &buy).0, 402, "no credit yet");
+
+    // Credits come from the chain; here they are written into the books.
+    let db = rusqlite::Connection::open(p.1.join("market.db")).unwrap();
+    let id: i64 = db
+        .query_row(
+            "SELECT id FROM accounts WHERE wallet LIKE '0x03%'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    let to = format!("bought:{id}");
+    let credit = market::ledger::usd(market::ledger::OUTSIDE, &to, 10_000_000);
+    market::ledger::post(&db, "test", "test", NOW, &[credit]).unwrap();
+    let (status, v) = p.post("/api/buy", &buyer, &buy);
+    assert_eq!(status, 200, "{v}");
+    let me = p.by_app(app.as_str(), "GET", "/api/me", &json!({})).1;
+    assert_eq!(me["licences"][0]["digest"], digest);
+    let url = format!("/api/file?licence={}", v["licence"]);
+    assert_eq!(p.by_app(app.as_str(), "GET", &url, &json!({})).0, 200);
+    let me = p.ask("GET", "/api/me", &maker, b"").1;
+    assert_eq!(me["earned"]["waiting"], 3_600_000, "nine of ten parts");
+}
+
+#[test]
+fn the_page_brings_everything_it_shows_from_here() {
+    let all: Vec<&str> = PAGE.iter().map(|p| p.2).collect();
+    let known = |path: &str| {
+        PAGE.iter().any(|p| p.0 == path) || PICTURES.iter().any(|p| p.0 == path && !p.2.is_empty())
+    };
+    for part in all.join("\n").split(['"', '(', ')', '`']) {
+        if [".css", ".js", ".svg", ".woff2", ".webp"]
+            .iter()
+            .any(|e| part.ends_with(e))
+            && !part.contains('$')
+        {
+            assert!(part.starts_with('/') && known(part), "{part}");
+        }
+    }
+    // The photographs that the script chooses from
+    for name in ["hand", "walk", "work", "two", "person", "wave"] {
+        assert!(PAGE[3].2.contains(&format!("[\"{name}\",")) && known(&format!("/{name}.webp")));
+    }
 }

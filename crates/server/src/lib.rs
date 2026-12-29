@@ -47,7 +47,7 @@ const FOR_APPS: [(&str, &str); 11] = [
     ("POST", "/api/link/leave"),
 ];
 
-pub const PAGE: [(&str, &str, &str); 3] = [
+pub const PAGE: [(&str, &str, &str); 5] = [
     (
         "/",
         "text/html; charset=utf-8",
@@ -62,6 +62,46 @@ pub const PAGE: [(&str, &str, &str); 3] = [
         "/market.css",
         "text/css; charset=utf-8",
         include_str!("../page/market.css"),
+    ),
+    // The same file as in Langrad, `apps/cli/src/app/glass.js`
+    (
+        "/glass.js",
+        "text/javascript; charset=utf-8",
+        include_str!("../page/glass.js"),
+    ),
+    (
+        "/icon.svg",
+        "image/svg+xml",
+        include_str!("../page/icon.svg"),
+    ),
+];
+
+macro_rules! picture {
+    ($name:literal) => {
+        (
+            concat!("/", $name, ".webp"),
+            "image/webp",
+            include_bytes!(concat!("../page/img/", $name, ".webp")),
+        )
+    };
+}
+/// The pictures and fonts of the website of Langrad
+const PICTURES: [(&str, &str, &[u8]); 8] = [
+    picture!("hand"),
+    picture!("walk"),
+    picture!("work"),
+    picture!("two"),
+    picture!("person"),
+    picture!("wave"),
+    (
+        "/text.woff2",
+        "font/woff2",
+        include_bytes!("../page/fonts/geist-latin-wght-normal.woff2"),
+    ),
+    (
+        "/code.woff2",
+        "font/woff2",
+        include_bytes!("../page/fonts/geist-mono-latin-wght-normal.woff2"),
     ),
 ];
 
@@ -80,6 +120,8 @@ pub struct Ask<'a> {
 
 pub enum Body {
     Text(String),
+    /// A part of the page that never changes while the program runs
+    Fixed(&'static [u8]),
     File(fs::File, String),
 }
 
@@ -201,6 +243,15 @@ struct Submit {
     terms: String,
     base: Value,
     tests: Tests,
+    /// The first offer; it opens with the review.
+    offer: Option<FirstOffer>,
+}
+#[derive(Deserialize)]
+struct FirstOffer {
+    kind: String,
+    price: i64,
+    days: Option<i64>,
+    seats: i64,
 }
 #[derive(Deserialize)]
 struct Checked {
@@ -343,6 +394,16 @@ impl App {
                 kind,
                 cookie: None,
                 body: Body::Text((*text).into()),
+            });
+        }
+        if q.method == "GET"
+            && let Some((_, kind, data)) = PICTURES.iter().find(|p| p.0 == path)
+        {
+            return Ok(Answer {
+                status: 200,
+                kind,
+                cookie: None,
+                body: Body::Fixed(data),
             });
         }
         self.limit(q.from, OFTEN, now)?;
@@ -500,7 +561,13 @@ impl App {
                     write: 0,
                     sponsored: false,
                 };
-                done(json!({"version": m.submit(a, &p, now)?}))
+                let first = s.offer.map(|o| Ok::<_, anyhow::Error>((kind(&o.kind)?, o)));
+                let first = first.transpose()?;
+                let version = m.submit(a, &p, now)?;
+                if let Some((kind, o)) = first {
+                    m.offer(a, version, kind, o.price, o.days, o.seats)?;
+                }
+                done(json!({ "version": version }))
             }
             ("GET", "/api/base") => done(m.base_of(me().ok(), number("version")?)?),
             ("POST", "/api/checked") => {
@@ -538,12 +605,9 @@ impl App {
             }
             ("POST", "/api/offer") => {
                 let (a, o): (_, NewOffer) = (me()?, read(q.body)?);
-                let kind = match o.kind.as_str() {
-                    "personal" => Kind::Personal,
-                    "commercial" => Kind::Commercial,
-                    _ => return Err(no("invalid", "choose personal or commercial")),
-                };
-                done(json!({"offer": m.offer(a, o.version, kind, o.price, o.days, o.seats)?}))
+                done(
+                    json!({"offer": m.offer(a, o.version, kind(&o.kind)?, o.price, o.days, o.seats)?}),
+                )
             }
             ("POST", "/api/withdraw") => {
                 let (a, i): (_, Id) = (me()?, read(q.body)?);
@@ -626,6 +690,14 @@ impl App {
 }
 
 /// Words of a search as a browser writes them into an address
+fn kind(word: &str) -> Result<Kind> {
+    match word {
+        "personal" => Ok(Kind::Personal),
+        "commercial" => Ok(Kind::Commercial),
+        _ => Err(no("invalid", "choose personal or commercial")),
+    }
+}
+
 fn plain(text: &str) -> String {
     let b = text.as_bytes();
     let (mut out, mut i) = (Vec::new(), 0);

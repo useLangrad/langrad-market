@@ -347,7 +347,8 @@ impl Market {
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
-    /// `days` of `None` is for ever.
+    /// `days` of `None` is for ever. An offer can be made while the version
+    /// waits for its review; nobody can buy it before that is done.
     pub fn offer(
         &mut self,
         account: i64,
@@ -367,7 +368,7 @@ impl Market {
             let v = version(tx, id)?;
             ensure!(v.creator == account, refuse("missing", "no such version"));
             ensure!(
-                v.state == "active",
+                v.state == "active" || v.state == "review",
                 refuse("conflict", "this version is not offered")
             );
             tx.execute(

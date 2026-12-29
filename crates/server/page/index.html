@@ -1,50 +1,83 @@
 <!doctype html>
 <html lang="en">
+<head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#000000">
 <title>Langrad market</title>
+<link rel="icon" type="image/svg+xml" href="/icon.svg">
+<link rel="preload" href="/text.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="/market.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to the content</a>
 <header>
-  <a class="brand" href="/">Langrad market</a>
+  <a class="brand" href="/"><img src="/icon.svg" alt="" width="28" height="28">Langrad <span>market</span></a>
+  <nav aria-label="Main"><a href="#find">Workers</a><a href="#sell">Sell</a><a href="#yours" class="mine" hidden>Yours</a></nav>
   <span id="account"></span>
-  <button id="sign">Sign in with a wallet</button>
+  <button id="sign" class="pill">Sign in with a wallet</button>
 </header>
-<main>
-  <p id="say" role="status" hidden></p>
-  <section id="link" hidden>
+<main id="main">
+  <section class="hero" id="hero">
+    <p class="label dot">Trained by people, tested by people</p>
+    <h1>Workers that <br>already learned. <span>Ready for yours.</span></h1>
+    <div class="hero-side">
+      <p>Each one was tested and looked at by a reviewer. A review is no promise that it is good or safe for your work.</p>
+      <form id="search" role="search"><label class="sr" for="words">Search workers</label><input id="words" type="search" maxlength="60" placeholder="What should it know?"><button class="pill">Search</button></form>
+    </div>
+  </section>
+
+  <section id="link" class="card" hidden>
+    <p class="label">Connect a computer</p>
     <h2>Connect Langrad on your computer?</h2>
     <p id="linkname"></p>
-    <p>Allow it only if you started this in Langrad just now and the same code is shown there. It can then hand in workers for you and fetch yours. It cannot spend credits.</p>
-    <button id="allow">Allow</button>
+    <p class="soft">Allow it only if you started this in Langrad just now and the same code is shown there. It can then hand in workers for you and fetch yours. It cannot spend credits.</p>
+    <button id="allow" class="pill big">Allow</button>
   </section>
-  <section>
-    <h1>Trained workers</h1>
-    <p>Each one was tested and looked at by a reviewer. A review is no promise that it is good or safe for your work.</p>
-    <form id="search"><label for="words">Search</label><input id="words" type="search" maxlength="60"><button>Search</button></form>
-    <div id="workers"></div>
+
+  <section id="find">
+    <div class="head"><div><p class="label">On the market</p><h2>Trained workers</h2></div><p id="count" class="soft" role="status"></p></div>
+    <div id="workers" class="shelf"></div>
   </section>
-  <section id="credits" class="mine" hidden>
-    <h2>Credits</h2>
-    <p id="pass"></p>
-    <button id="claim">Get today's included units</button>
-    <form id="buy"><label for="dollars">Buy credits, in dollars</label><input id="dollars" inputmode="decimal" value="10"><button>Buy with the token</button></form>
-    <p id="closed" class="soft" hidden>Buying credits is not open yet.</p>
-  </section>
-  <section class="mine" hidden><h2>Bought</h2><p class="soft">In Langrad, open Market and choose “Add to my workers”.</p><div id="licences"></div></section>
-  <section class="mine" hidden><h2>Connected computers</h2><div id="apps"></div></section>
-  <section class="mine" hidden>
-    <h2>Sell a worker</h2>
-    <p id="earned"></p>
-    <form id="creator"><label for="name">Your name as a creator. It cannot be changed.</label><input id="name" maxlength="40" required><button>Use this name</button></form>
-    <div id="submit" hidden>
-      <p>Hand in a worker from Langrad itself: open Market, choose the worker and what it costs. Langrad tests it, shows you what it learned from, and sends it here for review.</p>
+
+  <section id="reviews" hidden><div class="head"><div><p class="label">For reviewers</p><h2>Waiting for review</h2></div></div><div id="queue" class="shelf"></div></section>
+  <section id="disputed" hidden><div class="head"><div><p class="label">For arbiters</p><h2>Disputes</h2></div></div><div id="disputes" class="rows"></div></section>
+  <section id="paying" hidden><div class="head"><div><p class="label">For payers</p><h2>Payouts</h2></div><button id="propose" class="pill ghost">Propose a payout of everything that is ready</button></div><div id="payouts" class="rows"></div></section>
+
+  <section id="yours" class="mine" hidden>
+    <div class="head"><div><p class="label">Your account</p><h2>What is yours</h2></div></div>
+    <div class="pair">
+      <article class="card" id="credits"><p class="label">Credits</p><p class="big-number" id="bought"></p><p class="soft" id="pass"></p>
+        <button id="claim" class="pill ghost">Get today's included units</button>
+        <form id="buy"><label for="dollars">Buy credits, in dollars</label><div class="line"><input id="dollars" inputmode="decimal" value="10"><button class="pill">Buy with the token</button></div></form>
+        <p id="closed" class="soft" hidden>Buying credits is not open yet.</p></article>
+      <article class="card"><p class="label">Connected computers</p><div id="apps" class="rows"></div></article>
     </div>
-    <div id="work"></div>
+    <h3 class="sub">Your workers from the market</h3>
+    <p class="soft">In Langrad, open Market and choose “Add to my workers”.</p>
+    <div id="licences" class="shelf"></div>
   </section>
-  <section id="reviews" hidden><h2>Waiting for review</h2><div id="queue"></div></section>
-  <section id="disputed" hidden><h2>Disputes</h2><div id="disputes"></div></section>
-  <section id="paying" hidden><h2>Payouts</h2><button id="propose">Propose a payout of everything that is ready</button><div id="payouts"></div></section>
+
+  <section id="sell">
+    <div class="head"><div><p class="label">Sell a worker</p><h2>You taught it. Let it earn.</h2></div><p class="soft">Only a small file with what it learned is sold, never the model itself and never your corrections.</p></div>
+    <ol class="steps">
+      <li class="card"><p class="label">01 / Teach</p><h3>Correct it in Langrad</h3><p>Bring a model, correct its answers and keep the version that got better.</p></li>
+      <li class="card"><p class="label">02 / Test</p><h3>See everything first</h3><p>Langrad asks 100 questions with and without what it learned, and shows you all of it.</p></li>
+      <li class="card"><p class="label">03 / Review</p><h3>A person looks at it</h3><p>A reviewer tests the file on their own computer before anybody else can get it.</p></li>
+    </ol>
+    <div class="mine" hidden>
+      <article class="card" id="earnings"><p class="label">Earned</p><div id="earned" class="numbers"></div>
+        <form id="creator"><label for="name">Your name as a creator. It cannot be changed.</label><div class="line"><input id="name" maxlength="40" required autocomplete="off" spellcheck="false"><button class="pill">Use this name</button></div></form>
+        <p id="submit" hidden>Hand in a worker from Langrad itself: open Market, choose the worker and what it costs.</p></article>
+      <div id="work" class="shelf"></div>
+    </div>
+  </section>
 </main>
-<footer><p id="token"></p><p>Everything sent on the chain is public for ever. This page never asks for the key or the recovery phrase of a wallet.</p></footer>
+<footer><p id="token"></p><p>Everything sent on the chain is public for ever. This page never asks for the key or the recovery phrase of a wallet.</p><p class="giant" aria-hidden="true">Market</p></footer>
+<dialog id="more" aria-labelledby="more-name"></dialog>
+<dialog id="sure" aria-labelledby="sure-text"><form method="dialog"><h2 id="sure-text"></h2><div id="sure-more"></div><p class="acts"><button value="yes" class="pill" id="sure-yes"></button><button value="no" class="pill ghost" id="sure-no"></button></p></form></dialog>
+<p id="say" role="status" hidden></p>
+<script src="/glass.js"></script>
 <script src="/market.js"></script>
+</body>
 </html>
