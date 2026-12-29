@@ -2,7 +2,7 @@
 
 Credits, the marketplace, earnings and the contracts for [Langrad](https://github.com/useLangrad/langrad). Private.
 
-**Test version.** There is no Langrad token and no real money. The contracts are not audited and are deployed nowhere. Do not use them with real funds.
+**Test version.** There is no Langrad token and no real money. The contracts are not audited. Only the Registry, which holds no money, is on the main network. Do not use them with real funds.
 
 | Folder | What is in it |
 |---|---|

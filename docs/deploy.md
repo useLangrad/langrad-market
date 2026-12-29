@@ -1,6 +1,6 @@
 # Putting the contracts on a chain
 
-**Nothing is deployed yet.** What is sent to the main network cannot be changed or taken back.
+**Only the Registry is on the main network, since 29 December 2026.** It is not audited and the app does not use it yet. Nothing else is deployed. What is sent to the main network cannot be changed or taken back.
 
 ## Before the main network
 
