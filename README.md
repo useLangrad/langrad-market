@@ -1,0 +1,21 @@
+# Langrad market
+
+Credits, the marketplace, earnings and the contracts for [Langrad](https://github.com/useLangrad/langrad). Private.
+
+**Test version.** There is no Langrad token and no real money. The contracts are not audited and are deployed nowhere. Do not use them with real funds.
+
+| Folder | What is in it |
+|---|---|
+| `contracts` | Token, checkout, payouts, escrow, deposits, registry and burning, in Solidity ([who may do what](contracts/README.md)) |
+| `crates/market` | The books: sign-in, daily units, credits, workers for sale, earnings, payouts |
+| `docs` | [How money moves, and the limits today](docs/market.md) |
+
+## Tests
+
+You need Rust, [Foundry](https://getfoundry.sh), and access to the main repository, from which the code that reads the chain is taken at one exact state (see `Cargo.toml`).
+
+```sh
+tools/test-money.sh
+```
+
+It tests the contracts, the books, and the whole way from buying credits to the payout on a chain that runs only on your computer. The keys in the tests are the public test keys of Anvil. Never put a real key into this repository.

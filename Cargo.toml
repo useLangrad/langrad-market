@@ -1,0 +1,18 @@
+[workspace]
+resolver = "3"
+members = ["crates/market"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.89"
+publish = false
+
+[workspace.dependencies]
+anyhow = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+# Both come from the main repository, always at one exact state.
+chain = { git = "https://github.com/useLangrad/langrad", rev = "8386109efd96d269abbfe10aee94fc2b820f4993" }
+learn = { git = "https://github.com/useLangrad/langrad", rev = "8386109efd96d269abbfe10aee94fc2b820f4993" }

@@ -1,0 +1,3 @@
+# The main repository is private: use the sign-in of git.
+[net]
+git-fetch-with-cli = true
