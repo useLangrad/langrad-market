@@ -3,11 +3,13 @@
 //! Prices, shares and levels come from a [`Policy`] that the operator writes;
 //! there are no built-in ones.
 
+pub mod apps;
 pub mod catalog;
 pub mod hire;
 pub mod ledger;
 pub mod lists;
 pub mod onchain;
+pub mod package;
 pub mod pass;
 pub mod pay;
 pub mod public;
@@ -214,7 +216,7 @@ impl Market {
         .concat();
         Ok(Self(learn::open_private(
             &home.join("market.db"),
-            &[&tables],
+            &[&tables, &[catalog::MORE, apps::TABLES].concat()],
         )?))
     }
 

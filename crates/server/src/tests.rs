@@ -60,6 +60,7 @@ impl Place {
                 url,
                 origin: Some(SITE),
                 cookie: Some(cookie),
+                app: None,
                 from: cookie,
                 body: &mut body,
             },
@@ -98,6 +99,27 @@ impl Place {
         format!("langrad={token}")
     }
 
+    /// Asked by a program: no cookie, no page
+    fn by_app(&self, app: Option<&str>, method: &str, url: &str, v: &Value) -> (u16, Value) {
+        let raw = v.to_string();
+        let a = self.0.answer(
+            &mut Ask {
+                method,
+                url,
+                origin: None,
+                cookie: None,
+                app,
+                from: url,
+                body: &mut raw.as_bytes(),
+            },
+            NOW,
+        );
+        let Body::Text(t) = a.body else {
+            return (a.status, Value::Null);
+        };
+        (a.status, serde_json::from_str(&t).unwrap_or(Value::Null))
+    }
+
     fn role(&self, n: u8, role: &str) {
         let mut m = Market::open(&self.1).unwrap();
         let wallet = format!("0x{}", format!("{n:02x}").repeat(20));
@@ -113,6 +135,17 @@ fn worker() -> (Vec<u8>, String) {
     all.extend([0; 4]);
     let digest = format!("{:x}", Sha256::digest(&all));
     (all, digest)
+}
+
+fn package(digest: &str) -> Value {
+    json!({
+        "name": "rust", "digest": digest, "about": "Rust <b>", "terms": "any",
+        "base": {
+            "name": "langrad-tiny", "license": "MIT", "source": "built-in", "revision": "1",
+            "files": [{"path": "config.json", "size": 1, "sha256": digest}],
+        },
+        "tests": {"suite": "general-1", "total": 25, "before": 18, "after": 18},
+    })
 }
 
 #[test]
@@ -131,7 +164,7 @@ fn a_free_worker_goes_from_its_creator_to_a_buyer_without_a_token() {
         403,
         "nothing was handed in"
     );
-    let package = json!({"name": "rust", "digest": digest, "about": "Rust <b>", "terms": "any"});
+    let package = package(&digest);
     let (status, v) = p.post("/api/submit", &maker, &package);
     assert_eq!(status, 200, "{v}");
     let version = v["version"].as_i64().unwrap();
@@ -149,6 +182,10 @@ fn a_free_worker_goes_from_its_creator_to_a_buyer_without_a_token() {
         (200, json!(file.len()))
     );
     assert_eq!(p.post("/api/review", &maker, &yes).0, 403);
+    let results = json!({"version": version, "digest": digest, "tests": package["tests"]});
+    assert_eq!(p.post("/api/review", &reviewer, &yes).0, 409, "not tested");
+    assert_eq!(p.post("/api/checked", &maker, &results).0, 403);
+    assert_eq!(p.post("/api/checked", &reviewer, &results).0, 200);
     assert_eq!(p.post("/api/review", &reviewer, &yes).0, 200);
 
     let offer = |price: i64| json!({"version": version, "kind": "personal", "price": price, "days": null, "seats": 1});
@@ -244,6 +281,7 @@ fn strangers_and_other_websites_get_nothing() {
             url: "/api/creator",
             origin: Some("https://bad.test"),
             cookie: Some(&me),
+            app: None,
             from: "x",
             body: &mut none,
         },
@@ -277,4 +315,66 @@ fn only_a_whole_safetensors_file_is_kept() {
         assert!(files::take(&at, &digest, &mut file.as_slice()).is_err());
         assert_eq!(fs::read_dir(p.1.join("files")).unwrap().count(), 0);
     }
+}
+
+#[test]
+fn a_connected_program_can_hand_in_but_not_spend_or_decide() {
+    let p = place();
+    let maker = p.person(1);
+    let none = json!({});
+    let (_, l) = p.by_app(None, "POST", "/api/link/start", &json!({"name": "Mac"}));
+    let code = json!({"code": l["code"]});
+    assert_eq!(
+        l["page"],
+        format!("{SITE}/?link={}", l["code"].as_str().unwrap())
+    );
+    let secret = json!({"secret": l["secret"]});
+    assert!(p.by_app(None, "POST", "/api/link/finish", &secret).1["app"].is_null());
+    assert_eq!(
+        p.by_app(None, "POST", "/api/link/allow", &code).0,
+        403,
+        "no page"
+    );
+    assert_eq!(p.post("/api/link/look", &maker, &code).1["name"], "Mac");
+    assert_eq!(p.post("/api/link/allow", &maker, &code).0, 200);
+    let app = p.by_app(None, "POST", "/api/link/finish", &secret).1["app"].clone();
+    let app = app.as_str();
+    assert_eq!(p.by_app(app, "GET", "/api/me", &none).0, 200);
+    assert_eq!(p.by_app(Some("app-x"), "GET", "/api/me", &none).0, 401);
+
+    p.post("/api/creator", &maker, &json!({"name": "mira"}));
+    let (_, digest) = worker();
+    let (status, v) = p.by_app(app, "POST", "/api/submit", &package(&digest));
+    assert_eq!(status, 200, "{v}");
+    // Money, roles and decisions stay with the person.
+    p.role(1, "payer");
+    p.role(1, "reviewer");
+    for at in [
+        "quote",
+        "claim",
+        "review",
+        "block",
+        "decide",
+        "creator",
+        "stop-renewal",
+        "link/allow",
+        "link/remove",
+        "payout/propose",
+        "payout/approve",
+        "sign-out",
+    ] {
+        let (status, v) = p.by_app(app, "POST", &format!("/api/{at}"), &none);
+        assert_eq!(
+            (status, &v["text"]),
+            (403, &json!("do this on the website")),
+            "{at}"
+        );
+    }
+    let buy = json!({"offer": 1, "price": 5, "renew": false, "key": "12345678"});
+    assert_eq!(
+        p.by_app(app, "POST", "/api/buy", &buy).1["text"],
+        "buy this on the website"
+    );
+    assert_eq!(p.by_app(app, "POST", "/api/link/leave", &none).0, 200);
+    assert_eq!(p.by_app(app, "GET", "/api/me", &none).0, 401);
 }

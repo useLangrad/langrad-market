@@ -1,10 +1,14 @@
 //! What creators offer: versions that never change, a review by somebody
 //! else, and licences to use or download one version.
 
-use crate::{Market, ledger, ledger::usd, pass::DAY, plain_name, policy, refuse, usage::charge};
+use crate::{
+    Market, ledger, ledger::usd, package, package::Tests, pass::DAY, plain_name, policy, refuse,
+    usage::charge,
+};
 use anyhow::{Result, ensure};
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::Serialize;
+use serde_json::Value;
 
 pub const TABLES: &str = "
     CREATE TABLE roles (account INTEGER NOT NULL REFERENCES accounts,
@@ -34,6 +38,13 @@ pub const TABLES: &str = "
     CREATE TABLE seats (licence INTEGER NOT NULL REFERENCES licences, who TEXT NOT NULL,
         PRIMARY KEY (licence, who)) STRICT;";
 
+/// Added after the first tables: the base model, what the creator measured,
+/// and what a reviewer measured.
+pub const MORE: &str = "
+    ALTER TABLE versions ADD COLUMN base TEXT NOT NULL DEFAULT '';
+    ALTER TABLE versions ADD COLUMN tests TEXT NOT NULL DEFAULT '';
+    ALTER TABLE versions ADD COLUMN checked TEXT NOT NULL DEFAULT '';";
+
 /// What a creator hands in. The files stay elsewhere; only their digest is here.
 #[derive(Debug, Clone)]
 pub struct Package {
@@ -41,6 +52,10 @@ pub struct Package {
     pub digest: String,
     pub about: String,
     pub terms: String,
+    /// The manifest of the model it was trained on
+    pub base: Value,
+    /// What the creator measured
+    pub tests: Tests,
     /// Service units for 1000 tokens read, and for 1000 written
     pub read: i64,
     pub write: i64,
@@ -77,6 +92,11 @@ pub struct Listed {
     pub write: i64,
     pub sponsored: bool,
     pub digest: String,
+    /// Name, licence and size of the base model
+    pub base: Value,
+    /// Measured by the creator, and by a reviewer
+    pub tests: Option<Tests>,
+    pub checked: Option<Tests>,
 }
 
 pub(crate) struct Version {
@@ -168,6 +188,7 @@ impl Market {
                 .all(|x| (0..=1_000_000_000).contains(x)),
             refuse("invalid", "a price is out of range")
         );
+        let (base, tests) = (package::base(&p.base)?, p.tests.text()?);
         self.change(|tx| {
             let creator: String = tx
                 .query_row(
@@ -180,8 +201,8 @@ impl Market {
             let listing = format!("{creator}/{}", p.name);
             tx.execute(
                 "INSERT INTO versions (listing, creator, n, digest, about, terms, read_, write_,
-                                       sponsored, state, at)
-                 SELECT ?1, ?2, coalesce(max(n), 0) + 1, ?3, ?4, ?5, ?6, ?7, ?8, 'review', ?9
+                                       sponsored, state, at, base, tests)
+                 SELECT ?1, ?2, coalesce(max(n), 0) + 1, ?3, ?4, ?5, ?6, ?7, ?8, 'review', ?9, ?10, ?11
                  FROM versions WHERE listing = ?1",
                 params![
                     listing,
@@ -192,10 +213,37 @@ impl Market {
                     p.read,
                     p.write,
                     p.sponsored,
-                    now
+                    now,
+                    base,
+                    tests
                 ],
             )?;
             Ok(tx.last_insert_rowid())
+        })
+    }
+
+    /// What a reviewer measured with the file itself. Without it a version
+    /// cannot be allowed.
+    pub fn checked(&mut self, by: i64, id: i64, digest: &str, tests: &Tests) -> Result<()> {
+        let text = tests.text()?;
+        self.change(|tx| {
+            needs_role(tx, by, "reviewer")?;
+            ensure!(
+                version(tx, id)?.creator != by,
+                refuse("denied", "nobody tests their own work")
+            );
+            let done = tx.execute(
+                "UPDATE versions SET checked = ? WHERE id = ? AND state = 'review' AND digest = ?",
+                params![text, id, digest],
+            )?;
+            ensure!(
+                done == 1,
+                refuse(
+                    "conflict",
+                    "this is not waiting for review, or it is another package"
+                )
+            );
+            Ok(())
         })
     }
 
@@ -208,6 +256,15 @@ impl Market {
             ensure!(
                 v.creator != by,
                 refuse("denied", "nobody reviews their own work")
+            );
+            let tested: bool = tx.query_row(
+                "SELECT checked <> '' FROM versions WHERE id = ?",
+                [id],
+                |r| r.get(0),
+            )?;
+            ensure!(
+                !good || tested,
+                refuse("conflict", "a reviewer must test it in Langrad first")
             );
             let done = tx.execute(
                 "UPDATE versions SET state = ?, reviewer = ?, note = ?
@@ -267,7 +324,8 @@ impl Market {
                 .replace('_', "\\_")
         );
         let mut q = self.0.prepare(
-            "SELECT listing || '@v' || n, id, about, terms, read_, write_, sponsored, digest
+            "SELECT listing || '@v' || n, id, about, terms, read_, write_, sponsored, digest,
+                    base, tests, checked
              FROM versions WHERE state = 'active' AND (listing LIKE ?1 ESCAPE '\\' OR about LIKE ?1 ESCAPE '\\')
              ORDER BY listing, n DESC LIMIT 200",
         )?;
@@ -281,6 +339,9 @@ impl Market {
                 write: r.get(5)?,
                 sponsored: r.get(6)?,
                 digest: r.get(7)?,
+                base: package::short(&r.get::<_, String>(8)?),
+                tests: package::tests(&r.get::<_, String>(9)?),
+                checked: package::tests(&r.get::<_, String>(10)?),
             })
         })?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)

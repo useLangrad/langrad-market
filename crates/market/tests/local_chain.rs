@@ -370,16 +370,28 @@ fn from_the_token_to_the_payout() {
     m.give_role(approver, "payer").unwrap();
     m.become_creator(maker, "maker").unwrap();
     let digest = "a".repeat(64);
+    let tests = market::package::Tests {
+        suite: "general-1".into(),
+        total: 25,
+        before: 18,
+        after: 18,
+    };
     let package = Package {
         name: "rust-expert".into(),
         digest: digest.clone(),
         about: "test".into(),
         terms: "test".into(),
+        base: serde_json::json!({
+            "name": "langrad-tiny", "license": "MIT", "source": "built-in", "revision": "1",
+            "files": [{"path": "config.json", "size": 1, "sha256": digest}],
+        }),
+        tests: tests.clone(),
         read: 1,
         write: 1,
         sponsored: true,
     };
     let v = m.submit(maker, &package, now).unwrap();
+    m.checked(proposer, v, &digest, &tests).unwrap();
     m.review(proposer, v, &digest, true, "").unwrap();
     m.reserve("request-1", user, v, computer, 90_000, 800_000, now)
         .unwrap();

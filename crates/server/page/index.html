@@ -11,9 +11,15 @@
 </header>
 <main>
   <p id="say" role="status" hidden></p>
+  <section id="link" hidden>
+    <h2>Connect Langrad on your computer?</h2>
+    <p id="linkname"></p>
+    <p>Allow it only if you started this in Langrad just now and the same code is shown there. It can then hand in workers for you and fetch yours. It cannot spend credits.</p>
+    <button id="allow">Allow</button>
+  </section>
   <section>
     <h1>Trained workers</h1>
-    <p>Each one was looked at by a reviewer. A review is no promise that it is good or safe for your work.</p>
+    <p>Each one was tested and looked at by a reviewer. A review is no promise that it is good or safe for your work.</p>
     <form id="search"><label for="words">Search</label><input id="words" type="search" maxlength="60"><button>Search</button></form>
     <div id="workers"></div>
   </section>
@@ -24,19 +30,15 @@
     <form id="buy"><label for="dollars">Buy credits, in dollars</label><input id="dollars" inputmode="decimal" value="10"><button>Buy with the token</button></form>
     <p id="closed" class="soft" hidden>Buying credits is not open yet.</p>
   </section>
-  <section class="mine" hidden><h2>Bought</h2><div id="licences"></div></section>
+  <section class="mine" hidden><h2>Bought</h2><p class="soft">In Langrad, open Market and choose “Add to my workers”.</p><div id="licences"></div></section>
+  <section class="mine" hidden><h2>Connected computers</h2><div id="apps"></div></section>
   <section class="mine" hidden>
     <h2>Sell a worker</h2>
     <p id="earned"></p>
     <form id="creator"><label for="name">Your name as a creator. It cannot be changed.</label><input id="name" maxlength="40" required><button>Use this name</button></form>
-    <form id="submit" hidden>
-      <label for="worker">Name of the worker</label><input id="worker" maxlength="40" required>
-      <label for="about">What it does, and how you tested it</label><textarea id="about" maxlength="4000" required></textarea>
-      <label for="terms">What a buyer may do with it</label><textarea id="terms" maxlength="20000" required></textarea>
-      <label for="file">The trained file (safetensors, up to 256 MB)</label><input id="file" type="file" accept=".safetensors" required>
-      <p class="soft">A worker can repeat what is in your corrections. Do not sell one that learned something private.</p>
-      <button>Hand in for review</button>
-    </form>
+    <div id="submit" hidden>
+      <p>Hand in a worker from Langrad itself: open Market, choose the worker and what it costs. Langrad tests it, shows you what it learned from, and sends it here for review.</p>
+    </div>
     <div id="work"></div>
   </section>
   <section id="reviews" hidden><h2>Waiting for review</h2><div id="queue"></div></section>

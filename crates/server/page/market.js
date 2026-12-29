@@ -89,24 +89,33 @@ form("creator", async () => {
   await api("creator", { name });
   await load();
 });
-form("submit", async () => {
-  const file = $("file").files[0];
-  if (file.size > 256 * 2 ** 20) throw new Error("The file is larger than 256 MB.");
-  say("Reading the file.");
-  const hash = new Uint8Array(await crypto.subtle.digest("SHA-256", await file.arrayBuffer()));
-  const digest = [...hash].map((b) => b.toString(16).padStart(2, "0")).join("");
-  // Handed in already but the file did not arrive: only send the file.
-  if (!me.work.some((w) => w.digest === digest && w.state === "review"))
-    await api("submit", { name: $("worker").value.trim(), about: $("about").value, terms: $("terms").value, digest });
-  say("Sending the file.");
-  await api("file/" + digest, file, "PUT");
-  await load();
-  say("Handed in. A reviewer looks at it before anybody can buy it.");
-});
 $("propose").onclick = () => run($("propose"), async () => {
   const { payout } = await api("payout/propose", {});
   await load();
   if (payout === null) say("Nothing is ready to be paid.");
+});
+
+const size = (n) => (n >= 1e9 ? (n / 1e9).toFixed(1) + " GB" : Math.ceil(n / 1e6) + " MB");
+const right = (x) => `${x.after} of ${x.total} general questions right, ${x.before} before it was trained`;
+/// Where it comes from and what the tests said
+const facts = (c, w) => {
+  if (w.base) put(c, "p", `Trained on ${w.base.name} (${w.base.license}, ${size(w.base.bytes)})`);
+  if (w.tests) put(c, "p", `Its creator measured: ${right(w.tests)}.`);
+  put(c, "p", w.checked ? `A reviewer measured: ${right(w.checked)}.` : "No reviewer has tested it yet.");
+};
+const code = new URLSearchParams(location.search).get("link");
+const linking = async () => {
+  $("link").hidden = !code;
+  if (!code) return;
+  $("allow").hidden = !me;
+  $("linkname").textContent = me ? `${(await api("link/look", { code })).name} shows the code ${code}.` : `Sign in with your wallet first. The code is ${code}.`;
+};
+$("allow").onclick = () => run($("allow"), async () => {
+  await api("link/allow", { code });
+  history.replaceState(null, "", "/");
+  await load();
+  $("link").hidden = true;
+  say("Connected. Go back to Langrad.");
 });
 
 const LENGTH = (days) => (days ? `for ${days} days` : "for ever");
@@ -117,7 +126,7 @@ const workers = async () => {
   for (const w of all) {
     const c = put(at, "div");
     c.className = "card";
-    put(c, "h3", w.id); put(c, "p", w.about);
+    put(c, "h3", w.id); put(c, "p", w.about); facts(c, w);
     const t = put(c, "details"); put(t, "summary", "Terms and file"); put(t, "p", w.terms); put(t, "p", "SHA-256 " + w.digest);
     for (const o of w.offers) put(c, "button", `${o.kind}, ${LENGTH(o.days)}: ${o.price ? usd(o.price) : "free"}`, async () => {
       if (!me) throw new Error("Sign in with your wallet first.");
@@ -153,6 +162,7 @@ const load = async () => {
   $("buy").hidden = !state.credits; $("closed").hidden = state.credits; $("claim").hidden = !state.token || !state.levels.length;
   const role = (r) => !!me?.roles.includes(r);
   $("reviews").hidden = !role("reviewer"); $("disputed").hidden = !role("arbiter"); $("paying").hidden = !role("payer");
+  await linking().catch((e) => { $("link").hidden = true; say(e.message); });
   if (!me) return;
   $("account").textContent = me.creator ?? "";
   $("pass").textContent = `Credits: ${usd(me.pass.bought)}. Included units today: ${me.pass.left} of ${me.pass.units} (${me.pass.level}).`;
@@ -168,17 +178,25 @@ const load = async () => {
     if (x.renew) put(c, "button", "Do not renew", async () => { await api("stop-renewal", { id: x.id }); await load(); });
     if (x.source) put(c, "button", "Dispute the payment", async () => { if (confirm("Ask a person to decide about this payment?")) { await api("dispute", { source: x.source }); say("A person will decide."); } });
   }
+  const a = $("apps"); a.replaceChildren();
+  if (!me.apps.length) put(a, "p", "None yet. In Langrad, open Market and choose Connect.");
+  for (const x of me.apps) {
+    const c = put(a, "div"); c.className = "card";
+    put(c, "h3", x.name); put(c, "p", "since " + new Date(x.created * 1000).toLocaleDateString());
+    put(c, "button", "Disconnect", async () => { await api("link/remove", { id: x.id }); await load(); });
+  }
   const w = $("work"); w.replaceChildren();
   me.work.forEach((x, i) => {
     const c = put(w, "div"); c.className = "card";
-    put(c, "h3", x.id); put(c, "p", { review: me.uploaded[i] ? "Waiting for review" : "The file is missing: hand in the same file again", active: "Offered", refused: "Refused", withdrawn: "Not offered any more", blocked: "Blocked" }[x.state] + (x.note ? `: ${x.note}` : ""));
+    put(c, "h3", x.id); put(c, "p", { review: me.uploaded[i] ? "Waiting for review" : "The file did not arrive: hand it in again from Langrad", active: "Offered", refused: "Refused", withdrawn: "Not offered any more", blocked: "Blocked" }[x.state] + (x.note ? `: ${x.note}` : ""));
     if (x.state === "active") offerForm(c, x);
   });
   if (role("reviewer")) {
     const at = $("queue"); at.replaceChildren();
     for (const x of await api("queue")) {
       const c = put(at, "div"); c.className = "card";
-      put(c, "h3", x.id); put(c, "p", x.about); put(c, "p", x.terms); put(c, "p", "SHA-256 " + x.digest);
+      put(c, "h3", x.id); put(c, "p", x.about); facts(c, x); put(c, "p", x.terms);
+      if (!x.checked) put(c, "p", `Test it first: langrad market check ${x.version}`); put(c, "p", "SHA-256 " + x.digest);
       const a = put(c, "a", "Download the file"); a.href = "/api/file?version=" + x.version;
       const note = put(c, "input"); note.placeholder = note.ariaLabel = "Note for the creator";
       for (const good of [true, false]) put(c, "button", good ? "Allow" : "Refuse", async () => { await api("review", { version: x.version, digest: x.digest, good, note: note.value }); await load(); await workers(); });

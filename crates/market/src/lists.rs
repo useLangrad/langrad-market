@@ -1,10 +1,11 @@
 //! What people see of the books: offers, their own work, their licences, and
 //! what waits for a reviewer. Only reading.
 
-use crate::{Market, catalog::needs_role, refuse};
+use crate::{Market, catalog::needs_role, package, package::Tests, refuse};
 use anyhow::Result;
 use rusqlite::{OptionalExtension, Row, params};
 use serde::Serialize;
+use serde_json::Value;
 
 #[derive(Debug, Serialize, PartialEq)]
 pub struct Offer {
@@ -28,6 +29,10 @@ pub struct Work {
     pub state: String,
     /// What the reviewer said
     pub note: String,
+    /// Name, licence and size of the base model
+    pub base: Value,
+    pub tests: Option<Tests>,
+    pub checked: Option<Tests>,
 }
 
 #[derive(Debug, Serialize, PartialEq)]
@@ -70,10 +75,12 @@ fn work(r: &Row) -> rusqlite::Result<Work> {
         terms: r.get(4)?,
         state: r.get(5)?,
         note: r.get(6)?,
+        base: package::short(&r.get::<_, String>(7)?),
+        tests: package::tests(&r.get::<_, String>(8)?),
+        checked: package::tests(&r.get::<_, String>(9)?),
     })
 }
-const WORK: &str =
-    "SELECT id, listing || '@v' || n, digest, about, terms, state, note FROM versions";
+const WORK: &str = "SELECT id, listing || '@v' || n, digest, about, terms, state, note, base, tests, checked FROM versions";
 
 impl Market {
     /// The account of a wallet that has signed in before
@@ -160,6 +167,25 @@ impl Market {
             )
             .optional()?
             .ok_or_else(|| refuse("missing", "no such version").into())
+    }
+
+    /// The manifest of the model a version was trained on. While it waits, only
+    /// its creator and reviewers get it.
+    pub fn base_of(&self, by: Option<i64>, version: i64) -> Result<Value> {
+        let (creator, state, base): (i64, String, String) = self
+            .0
+            .query_row(
+                "SELECT creator, state, base FROM versions WHERE id = ?",
+                [version],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            )
+            .optional()?
+            .ok_or_else(|| refuse("missing", "no such version"))?;
+        if state != "active" && state != "withdrawn" && by != Some(creator) {
+            let by = by.ok_or_else(|| refuse("sign-in", "sign in with your wallet first"))?;
+            needs_role(&self.0, by, "reviewer")?;
+        }
+        Ok(serde_json::from_str(&base)?)
     }
 
     /// May this person hand in this file? Only for their own waiting version.

@@ -1,5 +1,6 @@
 //! All prices, levels and shares here are made up for tests.
 
+use crate::package::Tests;
 use crate::{
     Level, Market, Policy, Refused, Shares,
     catalog::{Kind, Package},
@@ -107,12 +108,31 @@ fn join(m: &mut Market, n: u8) -> i64 {
     m.sign_in(&text, &sign(n, &text), NOW).unwrap()
 }
 
+fn base() -> serde_json::Value {
+    serde_json::json!({
+        "name": "qwen3-0.6b", "license": "Apache-2.0", "revision": "main",
+        "source": "https://huggingface.co/Qwen/Qwen3-0.6B/resolve",
+        "files": [{"path": "config.json", "size": 10, "sha256": HASH}],
+    })
+}
+
+fn measured(after: i64) -> Tests {
+    Tests {
+        suite: "general-1".into(),
+        total: 25,
+        before: 18,
+        after,
+    }
+}
+
 fn package(name: &str) -> Package {
     Package {
         name: name.into(),
         digest: HASH.into(),
         about: "Repairs Rust".into(),
         terms: "test terms".into(),
+        base: base(),
+        tests: measured(18),
         read: 2500,
         write: 5000,
         sponsored: true,
@@ -131,6 +151,7 @@ fn world(name: &str) -> World {
     m.give_role(boss2, "payer").unwrap();
     m.become_creator(maker, "maker").unwrap();
     let v = m.submit(maker, &package("rust-expert"), NOW).unwrap();
+    m.checked(boss, v, HASH, &measured(18)).unwrap();
     m.review(boss, v, HASH, true, "").unwrap();
     World {
         m,
@@ -462,6 +483,16 @@ fn versions_reviews_and_blocking() {
         "not offered before a review"
     );
     assert_eq!(code(w.m.review(w.user, two, HASH, true, "")), "denied");
+    // Nobody can allow what no reviewer has tested.
+    assert_eq!(code(w.m.review(w.boss, two, HASH, true, "")), "conflict");
+    let found = measured(17);
+    assert_eq!(code(w.m.checked(w.user, two, HASH, &found)), "denied");
+    assert_eq!(code(w.m.checked(w.boss, two, HASH2, &found)), "conflict");
+    assert_eq!(
+        code(w.m.checked(w.boss, two, HASH, &measured(26))),
+        "invalid"
+    );
+    w.m.checked(w.boss, two, HASH, &found).unwrap();
     assert_eq!(code(w.m.review(w.boss, two, HASH2, true, "")), "conflict");
     w.m.give_role(w.maker, "reviewer").unwrap();
     assert_eq!(code(w.m.review(w.maker, two, HASH, true, "")), "denied");
@@ -473,6 +504,13 @@ fn versions_reviews_and_blocking() {
             .map(|x| x.id)
             .collect();
     assert_eq!(ids, ["maker/rust-expert@v2", "maker/rust-expert@v1"]);
+    let seen = w.m.search("rust").unwrap().remove(0);
+    assert_eq!(
+        (seen.tests, seen.checked),
+        (Some(measured(18)), Some(found))
+    );
+    assert_eq!(seen.base["license"], "Apache-2.0");
+    assert_eq!(w.m.base_of(None, two).unwrap(), base());
     assert!(w.m.search("%").unwrap().is_empty());
     assert_eq!(code(w.m.become_creator(w.user, "maker")), "conflict");
     assert_eq!(code(w.m.become_creator(w.user, "Maker!")), "invalid");
@@ -1086,5 +1124,89 @@ fn any_order_adds_up() {
         e.waiting + e.ready,
         "what is owed is what the creator sees"
     );
+    w.done();
+}
+
+#[test]
+fn a_base_model_must_be_there_for_everybody() {
+    let mut w = world("bases");
+    let mut try_it = |change: &dyn Fn(&mut serde_json::Value)| {
+        let mut p = package("other");
+        change(&mut p.base);
+        w.m.submit(w.maker, &p, NOW)
+    };
+    for at in [
+        "made on this computer from x, https://huggingface.co/a",
+        "http://huggingface.co/a",
+        "https://huggingface.co.evil.example/a",
+        "https://evil.example/https://huggingface.co/",
+        "built-in",
+    ] {
+        assert_eq!(
+            code(try_it(&|b| b["source"] = at.into())),
+            "invalid",
+            "{at}"
+        );
+    }
+    for name in ["../x", ".x", ""] {
+        assert_eq!(
+            code(try_it(&|b| b["files"][0]["path"] = name.into())),
+            "invalid"
+        );
+        assert_eq!(code(try_it(&|b| b["name"] = name.into())), "invalid");
+    }
+    let away = "https://evil.example/file";
+    assert_eq!(
+        code(try_it(&|b| b["files"][0]["from"] = away.into())),
+        "invalid"
+    );
+    assert_eq!(code(try_it(&|b| b["license"] = " ".into())), "invalid");
+    assert_eq!(
+        code(try_it(&|b| b["files"] = serde_json::json!([]))),
+        "invalid"
+    );
+    try_it(&|b| {
+        b["source"] = "built-in".into();
+        b["name"] = "langrad-tiny".into();
+    })
+    .unwrap();
+    // What waits for a review is not shown to others.
+    let waits = try_it(&|_| ()).unwrap();
+    assert_eq!(code(w.m.base_of(None, waits)), "sign-in");
+    assert_eq!(code(w.m.base_of(Some(w.user), waits)), "denied");
+    assert_eq!(w.m.base_of(Some(w.maker), waits).unwrap(), base());
+    w.done();
+}
+
+#[test]
+fn a_computer_is_connected_once_and_by_the_right_person() {
+    let mut w = world("apps");
+    let l = w.m.start_link("Mira's\nMac", NOW).unwrap();
+    assert_eq!(w.m.link(&l.code, NOW).unwrap(), "Mira'sMac");
+    assert_eq!(w.m.finish_link(&l.secret, NOW).unwrap(), None, "not yet");
+    assert_eq!(code(w.m.finish_link("link-other", NOW)), "ended");
+    assert_eq!(code(w.m.allow_link(w.user, "AAAA-AAAA", NOW)), "missing");
+    assert_eq!(code(w.m.allow_link(w.user, &l.code, NOW + 600)), "missing");
+    w.m.allow_link(w.user, &l.code, NOW).unwrap();
+    assert_eq!(
+        code(w.m.allow_link(w.maker, &l.code, NOW)),
+        "missing",
+        "taken"
+    );
+    let own = w.m.finish_link(&l.secret, NOW).unwrap().unwrap();
+    assert_eq!(code(w.m.finish_link(&l.secret, NOW)), "ended", "only once");
+    assert_eq!(w.m.app_account(&own, NOW).unwrap(), w.user);
+    assert_eq!(code(w.m.app_account(&l.secret, NOW)), "sign-in");
+    assert_eq!(code(w.m.app_account(&own, NOW + 365 * DAY)), "sign-in");
+    // The books do not hold the secret itself.
+    let kept: String =
+        w.m.0
+            .query_row("SELECT secret FROM apps", [], |r| r.get(0))
+            .unwrap();
+    assert!(!own.contains(&kept) && kept != own);
+    let id = w.m.apps(w.user).unwrap()[0].id;
+    assert_eq!(code(w.m.remove_app(w.maker, id)), "missing");
+    w.m.remove_app(w.user, id).unwrap();
+    assert_eq!(code(w.m.app_account(&own, NOW)), "sign-in");
     w.done();
 }

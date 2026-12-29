@@ -189,6 +189,7 @@ fn one(app: &App, mut r: tiny_http::Request, visitor: Option<&str>) {
             .map(|h| h.value.as_str().to_string())
     };
     let (origin, cookie) = (get("Origin"), get("Cookie"));
+    let secret = get("Authorization").and_then(|a| a.strip_prefix("Bearer ").map(String::from));
     let from = visitor
         .and_then(get)
         .or_else(|| r.remote_addr().map(|a| a.ip().to_string()))
@@ -205,6 +206,7 @@ fn one(app: &App, mut r: tiny_http::Request, visitor: Option<&str>) {
             url: &url,
             origin: origin.as_deref(),
             cookie: cookie.as_deref(),
+            app: secret.as_deref(),
             from: &from,
             body: r.as_reader(),
         },

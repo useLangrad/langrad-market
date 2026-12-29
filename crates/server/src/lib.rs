@@ -11,6 +11,7 @@ use chain::node::Node;
 use market::{
     Market, Refused,
     catalog::{Kind, Package},
+    package::Tests,
     pay::Price,
 };
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
@@ -29,7 +30,22 @@ const SESSION: i64 = 12 * 3600;
 const OFTEN: u32 = 120;
 /// Sign-in texts of one visitor in a minute
 const TEXTS: u32 = 10;
-const LONGEST: u64 = 64 << 10;
+const LONGEST: u64 = 96 << 10;
+/// What a connected Langrad may ask for. Everything about money, roles and
+/// decisions needs the person on the page. Free licences are the exception.
+const FOR_APPS: [(&str, &str); 11] = [
+    ("GET", "/api/me"),
+    ("GET", "/api/workers"),
+    ("GET", "/api/base"),
+    ("GET", "/api/file"),
+    ("GET", "/api/queue"),
+    ("POST", "/api/submit"),
+    ("POST", "/api/checked"),
+    ("POST", "/api/offer"),
+    ("POST", "/api/withdraw"),
+    ("POST", "/api/buy"),
+    ("POST", "/api/link/leave"),
+];
 
 pub const PAGE: [(&str, &str, &str); 3] = [
     (
@@ -55,6 +71,8 @@ pub struct Ask<'a> {
     pub url: &'a str,
     pub origin: Option<&'a str>,
     pub cookie: Option<&'a str>,
+    /// The secret of a connected Langrad, instead of a cookie
+    pub app: Option<&'a str>,
     /// Who asks, only to limit how often
     pub from: &'a str,
     pub body: &'a mut dyn Read,
@@ -181,6 +199,22 @@ struct Submit {
     digest: String,
     about: String,
     terms: String,
+    base: Value,
+    tests: Tests,
+}
+#[derive(Deserialize)]
+struct Checked {
+    version: i64,
+    digest: String,
+    tests: Tests,
+}
+#[derive(Deserialize)]
+struct Code {
+    code: String,
+}
+#[derive(Deserialize)]
+struct Secret {
+    secret: String,
 }
 #[derive(Deserialize)]
 struct NewOffer {
@@ -315,8 +349,20 @@ impl App {
         let mut m = Market::open(&self.home)?;
         let site = origin_of(&m.policy()?.site);
         // A cookie alone is not enough: the request must come from our page.
+        // A program has no page. No website can make a browser send its secret,
+        // and what it asks for before it has one changes nothing of anybody's.
+        let app = match q.app {
+            Some(secret) => {
+                let allowed = FOR_APPS.contains(&(q.method, path))
+                    || (q.method == "PUT" && path.starts_with("/api/file/"));
+                ensure!(allowed, no("denied", "do this on the website"));
+                Some(m.app_account(secret, now)?)
+            }
+            None => None,
+        };
+        let begins = ["/api/link/start", "/api/link/finish"].contains(&path);
         ensure!(
-            q.method == "GET" || q.origin == Some(site.as_str()),
+            q.method == "GET" || app.is_some() || begins || q.origin == Some(site.as_str()),
             no("denied", "only for this website")
         );
         let number = |name: &str| -> Result<i64> {
@@ -328,7 +374,7 @@ impl App {
         };
         let done = |v: Value| Ok(Answer::json(200, &v));
         let ok = || Ok(Answer::json(200, &json!({"ok": true})));
-        let me = || self.who(q.cookie, now);
+        let me = || app.map_or_else(|| self.who(q.cookie, now), Ok);
         match (q.method, path) {
             ("GET", "/api/state") => {
                 let p = m.policy()?;
@@ -386,6 +432,36 @@ impl App {
                     ..Answer::json(200, &json!({"ok": true}))
                 })
             }
+            ("POST", "/api/link/start") => {
+                self.limit(&format!("link {}", q.from), TEXTS, now)?;
+                let n: Name = read(q.body)?;
+                let link = m.start_link(&n.name, now)?;
+                let mut v = serde_json::to_value(&link)?;
+                v["page"] = json!(format!("{site}/?link={}", link.code));
+                done(v)
+            }
+            ("POST", "/api/link/finish") => {
+                let s: Secret = read(q.body)?;
+                done(json!({"app": m.finish_link(&s.secret, now)?}))
+            }
+            ("POST", "/api/link/look") => {
+                let (_, c): (_, Code) = (me()?, read(q.body)?);
+                done(json!({"name": m.link(&c.code, now)?}))
+            }
+            ("POST", "/api/link/allow") => {
+                let (a, c): (_, Code) = (me()?, read(q.body)?);
+                m.allow_link(a, &c.code, now)?;
+                ok()
+            }
+            ("POST", "/api/link/remove") => {
+                let (a, i): (_, Id) = (me()?, read(q.body)?);
+                m.remove_app(a, i.id)?;
+                ok()
+            }
+            ("POST", "/api/link/leave") => {
+                m.leave_app(q.app.unwrap_or_default())?;
+                ok()
+            }
             ("GET", "/api/me") => {
                 let a = me()?;
                 let work = m.my_work(a)?;
@@ -396,6 +472,7 @@ impl App {
                 done(json!({
                     "pass": m.pass(a, now)?, "creator": m.creator_name(a)?, "work": work, "uploaded": there,
                     "licences": m.licences(a)?, "earned": m.earned(a, now)?, "roles": m.roles(a)?,
+                    "apps": m.apps(a)?,
                 }))
             }
             ("POST", "/api/claim") => {
@@ -417,11 +494,19 @@ impl App {
                     digest: s.digest,
                     about: s.about,
                     terms: s.terms,
+                    base: s.base,
+                    tests: s.tests,
                     read: 0,
                     write: 0,
                     sponsored: false,
                 };
                 done(json!({"version": m.submit(a, &p, now)?}))
+            }
+            ("GET", "/api/base") => done(m.base_of(me().ok(), number("version")?)?),
+            ("POST", "/api/checked") => {
+                let (a, c): (_, Checked) = (me()?, read(q.body)?);
+                m.checked(a, c.version, &c.digest, &c.tests)?;
+                ok()
             }
             ("PUT", p) if p.starts_with("/api/file/") => {
                 let (a, digest) = (me()?, &p["/api/file/".len()..]);
@@ -470,6 +555,10 @@ impl App {
                 ensure!(
                     (8..=64).contains(&b.key.len()),
                     no("invalid", "the key of this order is missing")
+                );
+                ensure!(
+                    app.is_none() || (b.price == 0 && !b.renew),
+                    no("denied", "buy this on the website")
                 );
                 done(json!({"licence": m.buy(a, b.offer, b.price, b.renew, &b.key, now)?}))
             }
