@@ -1,0 +1,21 @@
+[package]
+name = "paid"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "langrad-paid"
+path = "src/main.rs"
+
+[dependencies]
+anyhow.workspace = true
+chain.workspace = true
+clap = { version = "4", features = ["derive"] }
+engine.workspace = true
+getrandom = "0.3"
+learn.workspace = true
+rusqlite = { version = "0.37", features = ["bundled"] }
+serde_json.workspace = true
+share.workspace = true

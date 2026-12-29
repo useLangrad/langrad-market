@@ -5,4 +5,4 @@ set -e
 cd "$(dirname "$0")/.."
 forge="${FOUNDRY:-$HOME/.foundry/bin}/forge"
 (cd contracts && "$forge" fmt --check && "$forge" test)
-cargo test -p market -- --include-ignored
+cargo test -p market -p paid -- --include-ignored
