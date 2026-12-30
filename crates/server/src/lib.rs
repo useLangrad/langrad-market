@@ -3,11 +3,13 @@
 //! believes only the chain about payments.
 
 mod files;
+pub mod keep;
 #[cfg(test)]
 mod tests;
 
 use anyhow::{Context, Result, ensure};
 use chain::node::Node;
+use keep::Keep;
 use market::{
     Market, Refused,
     catalog::{Kind, Package},
@@ -151,6 +153,7 @@ pub type Chain = Box<dyn Node + Send + Sync>;
 pub struct App {
     home: PathBuf,
     node: Chain,
+    keep: Option<Keep>,
     sessions: Mutex<HashMap<String, (i64, i64)>>,
     asked: Mutex<HashMap<String, (i64, u32)>>,
 }
@@ -316,13 +319,25 @@ struct Decide {
 }
 
 impl App {
-    pub fn new(home: &Path, node: Chain) -> Self {
+    pub fn new(home: &Path, node: Chain, keep: Option<Keep>) -> Self {
         Self {
             home: home.into(),
             node,
+            keep,
             sessions: Mutex::default(),
             asked: Mutex::default(),
         }
+    }
+
+    /// Everything written so far is kept elsewhere too, if there is such a
+    /// place. No answer may leave before.
+    pub fn kept(&self) -> Result<()> {
+        self.keep.as_ref().map_or(Ok(()), Keep::books)
+    }
+
+    fn there(&self, digest: &str) -> Result<bool> {
+        let kept = self.keep.as_ref().is_some_and(|k| k.has(digest));
+        Ok(kept || files::path(&self.home, digest)?.exists())
     }
 
     pub fn answer(&self, q: &mut Ask, now: i64) -> Answer {
@@ -531,7 +546,7 @@ impl App {
                 let work = m.my_work(a)?;
                 let there: Vec<bool> = work
                     .iter()
-                    .map(|w| files::path(&self.home, &w.digest).is_ok_and(|p| p.exists()))
+                    .map(|w| self.there(&w.digest).unwrap_or(false))
                     .collect();
                 done(json!({
                     "pass": m.pass(a, now)?, "creator": m.creator_name(a)?, "work": work, "uploaded": there,
@@ -600,6 +615,9 @@ impl App {
                     no("denied", "hand in the version first, then its file")
                 );
                 files::take(&at, digest, q.body)?;
+                if let Some(k) = &self.keep {
+                    k.file(digest, &at)?;
+                }
                 ok()
             }
             ("GET", "/api/file") => {
@@ -611,7 +629,11 @@ impl App {
                 } else {
                     (0, m.file_to_look_at(a, number("version")?)?)
                 };
-                let file = fs::File::open(files::path(&self.home, &digest)?)
+                let at = files::path(&self.home, &digest)?;
+                if let Some(k) = &self.keep {
+                    k.bring(&digest, &at)?;
+                }
+                let file = fs::File::open(at)
                     .map_err(|_| no("missing", "the file was not handed in yet"))?;
                 Ok(Answer {
                     status: 200,
@@ -662,7 +684,7 @@ impl App {
             ("POST", "/api/review") => {
                 let (a, r): (_, Review) = (me()?, read(q.body)?);
                 ensure!(
-                    !r.good || files::path(&self.home, &r.digest)?.exists(),
+                    !r.good || self.there(&r.digest)?,
                     no("conflict", "there is no file to look at yet")
                 );
                 m.review(a, r.version, &r.digest, r.good, &r.note)?;

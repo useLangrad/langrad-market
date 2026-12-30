@@ -1,0 +1,17 @@
+{
+  "site": "market.langrad.com",
+  "chain": 4663,
+  "token": "",
+  "checkout": "",
+  "payouts": "",
+  "unit": 10,
+  "levels": [],
+  "paid": {"creator": 9, "compute": 0, "langrad": 1, "fund": 0},
+  "sponsored": {"creator": 1, "compute": 0, "langrad": 0, "fund": 0},
+  "sale": {"creator": 9, "compute": 0, "langrad": 1, "fund": 0},
+  "hold": 1209600,
+  "least_payout": 10000000,
+  "review": 604800,
+  "quote": 900,
+  "fresh": 900
+}

@@ -2,6 +2,7 @@ use super::*;
 use chain::node::Ask as ChainAsk;
 use market::{Policy, Shares};
 use sha2::{Digest, Sha256};
+use std::sync::Arc;
 
 const NOW: i64 = 1_798_502_400;
 const SITE: &str = "https://market.test";
@@ -49,7 +50,7 @@ fn place() -> Place {
         fresh: 900,
     };
     Market::open(&home).unwrap().set_policy(&p, NOW).unwrap();
-    Place(App::new(&home, Box::new(Silent)), home)
+    Place(App::new(&home, Box::new(Silent), None), home)
 }
 
 impl Place {
@@ -509,4 +510,99 @@ fn a_program_may_look_at_the_level_but_not_claim() {
         .map(|_| p.by_app(app.as_str(), "GET", "/api/holder", &none).0)
         .collect();
     assert_eq!((all[0], all[11]), (200, 429));
+}
+
+type Kept = Arc<Mutex<(u64, HashMap<String, Vec<u8>>)>>;
+
+/// A place that keeps, like `cloudflare/src/index.js`
+fn keeper() -> (String, Kept) {
+    let server = tiny_http::Server::http("127.0.0.1:0").unwrap();
+    let at = format!("http://{}", server.server_addr());
+    let all: Kept = Arc::default();
+    let mine = all.clone();
+    std::thread::spawn(move || {
+        for mut r in server.incoming_requests() {
+            let mut body = Vec::new();
+            r.as_reader().read_to_end(&mut body).unwrap();
+            let url = r.url().to_string();
+            let (path, query) = url.split_once('?').unwrap_or((&url, ""));
+            let name = path.rsplit('/').next().unwrap().to_string();
+            let mut k = mine.lock().unwrap();
+            let (status, out) = if *r.method() == tiny_http::Method::Put {
+                if name == "books" && query != format!("after={}", k.0) {
+                    (409, vec![])
+                } else {
+                    k.0 += u64::from(name == "books");
+                    k.1.insert(name, body);
+                    (200, vec![])
+                }
+            } else if path == "/files" {
+                let names: Vec<_> = k.1.keys().filter(|n| *n != "books").collect();
+                (200, serde_json::to_vec(&names).unwrap())
+            } else {
+                k.1.get(&name).map_or((404, vec![]), |b| (200, b.clone()))
+            };
+            let version = tiny_http::Header::from_bytes("X-Version", k.0.to_string()).unwrap();
+            let out = tiny_http::Response::from_data(out)
+                .with_status_code(status)
+                .with_header(version);
+            let _ = r.respond(out);
+        }
+    });
+    (at, all)
+}
+
+#[test]
+fn an_emptied_server_continues_where_it_was() {
+    let (at, all) = keeper();
+    let mut p = place();
+    let rules = Market::open(&p.1).unwrap().policy().unwrap();
+    let start = |rules: Option<&Policy>| {
+        let home = std::env::temp_dir().join(format!("langrad-kept-{}", random().unwrap()));
+        let keep = Keep::fetch(&at, &home).unwrap();
+        let mut m = Market::open(&home).unwrap();
+        if let Some(r) = rules {
+            m.set_policy(r, NOW).unwrap();
+        }
+        let app = App::new(&home, Box::new(Silent), Some(keep));
+        app.kept().unwrap();
+        Place(app, home)
+    };
+    std::fs::remove_dir_all(&p.1).unwrap();
+    p = start(Some(&rules));
+    assert_eq!(all.lock().unwrap().0, 1);
+
+    let me = p.person(1);
+    p.post("/api/creator", &me, &json!({"name": "mira"}));
+    let (file, digest) = worker();
+    let (_, l) = p.by_app(None, "POST", "/api/link/start", &json!({"name": "Mac"}));
+    p.post("/api/link/allow", &me, &json!({"code": l["code"]}));
+    let secret = json!({"secret": l["secret"]});
+    let app = p.by_app(None, "POST", "/api/link/finish", &secret).1["app"].clone();
+    let (status, v) = p.by_app(app.as_str(), "POST", "/api/submit", &package(&digest));
+    assert_eq!(status, 200, "{v}");
+    assert_eq!(
+        p.ask("PUT", &format!("/api/file/{digest}"), &me, &file).0,
+        200
+    );
+    p.0.kept().unwrap();
+    let states = all.lock().unwrap().0;
+    // Looking changes nothing, so nothing is kept again.
+    p.by_app(app.as_str(), "GET", "/api/me", &json!({}));
+    p.0.kept().unwrap();
+    assert_eq!(all.lock().unwrap().0, states);
+
+    // The disk is gone; the person, the worker and the file are not.
+    let old = std::mem::replace(&mut p, start(None));
+    let (status, v) = p.by_app(app.as_str(), "GET", "/api/me", &json!({}));
+    assert_eq!((status, &v["creator"]), (200, &json!("mira")), "{v}");
+    assert_eq!(v["uploaded"], json!([true]));
+    let path = files::path(&p.1, &digest).unwrap();
+    assert!(!path.exists());
+    p.0.keep.as_ref().unwrap().bring(&digest, &path).unwrap();
+    assert_eq!(std::fs::read(path).unwrap(), file);
+
+    // The old one still runs and writes: it is refused and must end.
+    old.person(2);
+    assert!(old.0.kept().unwrap_err().to_string().contains("409"));
 }

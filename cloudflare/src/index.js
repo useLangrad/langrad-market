@@ -1,0 +1,129 @@
+// The market runs as one program in one container, whose disk is emptied with
+// each start. Its books and files are kept in the object `Kept`; the program
+// answers only after that (crates/server/src/keep.rs).
+import { DurableObject, WorkerEntrypoint } from "cloudflare:workers";
+
+const PART = 1 << 20; // one row may have 2 MB
+const IDLE = 2 * 3600 * 1000; // without visitors the program is stopped
+
+export default {
+  async fetch(request, env) {
+    const url = new URL(request.url);
+    if (url.protocol !== "https:") return Response.redirect("https://" + url.host + url.pathname + url.search, 301);
+    const heads = new Headers(request.headers);
+    // Only Cloudflare knows who asks; what a visitor writes here is replaced.
+    heads.set("X-Visitor", request.headers.get("CF-Connecting-IP") ?? "unknown");
+    const answer = await env.MARKET.getByName("market").fetch(new Request(request, { headers: heads }));
+    const out = new Response(answer.body, answer);
+    out.headers.set("Strict-Transport-Security", "max-age=31536000");
+    return out;
+  },
+};
+
+/// The only way out of the container
+export class ToKept extends WorkerEntrypoint {
+  fetch(request) { return this.env.KEPT.getByName("market").fetch(request); }
+}
+
+export class Market extends DurableObject {
+  constructor(ctx, env) {
+    super(ctx, env);
+    if (ctx.container.running) ctx.blockConcurrencyWhile(() => ctx.container.setInactivityTimeout(IDLE));
+  }
+
+  /// One start at a time, and again after new code, rules or reviewers
+  ready() { return this.starting ??= this.start().catch((e) => { this.starting = undefined; throw e; }); }
+
+  async start() {
+    const c = this.ctx.container, wanted = JSON.stringify([c.images.base, this.env.REVIEWERS]);
+    if (c.running && (await this.ctx.storage.get("runs")) !== wanted) await c.destroy("a newer version");
+    if (!c.running) {
+      await c.interceptOutboundHttp("kept.internal", this.ctx.exports.ToKept());
+      c.start({ image: c.images.base, instance: "lite", enableInternet: false, env: { LANGRAD_MARKET_REVIEWERS: this.env.REVIEWERS } });
+      await this.ctx.storage.put("runs", wanted);
+      await c.setInactivityTimeout(IDLE);
+    }
+    const again = () => { this.starting = undefined; };
+    this.ctx.waitUntil(c.monitor().then(again, (e) => { console.error("the program ended", String(e)); again(); }));
+    for (let i = 0; i < 150; i++) {
+      try {
+        const r = await c.getTcpPort(8080).fetch("http://market/api/state");
+        await r.arrayBuffer();
+        if (r.ok) return;
+      } catch { /* not listening yet */ }
+      await new Promise((ok) => setTimeout(ok, 200));
+    }
+    throw new Error("the program did not start");
+  }
+
+  async fetch(request) {
+    try {
+      await this.ready();
+      const url = new URL(request.url);
+      return await this.ctx.container.getTcpPort(8080).fetch(new Request("http://market" + url.pathname + url.search, request));
+    } catch (e) {
+      console.error(String(e));
+      this.starting = undefined;
+      return Response.json({ error: "wait", text: "The market is starting. Try again in a moment." }, { status: 503, headers: { "Retry-After": "5", "Cache-Control": "no-store" } });
+    }
+  }
+}
+
+/// The books as one whole, and the files of workers by their digest.
+/// Cloudflare can bring this back to any moment of the last 30 days.
+export class Kept extends DurableObject {
+  constructor(ctx, env) {
+    super(ctx, env);
+    this.sql = ctx.storage.sql;
+    this.sql.exec("CREATE TABLE IF NOT EXISTS parts (name TEXT, n INTEGER, data BLOB, PRIMARY KEY (name, n)) WITHOUT ROWID");
+    this.sql.exec("CREATE TABLE IF NOT EXISTS wholes (name TEXT PRIMARY KEY, parts INTEGER, version INTEGER)");
+  }
+
+  whole(name) { return this.sql.exec("SELECT parts, version FROM wholes WHERE name = ?", name).toArray()[0]; }
+
+  send(name) {
+    const w = this.whole(name);
+    if (!w) return new Response(null, { status: 404 });
+    let n = 0;
+    const body = new ReadableStream({
+      pull: (to) => {
+        if (n === w.parts) return to.close();
+        to.enqueue(new Uint8Array(this.sql.exec("SELECT data FROM parts WHERE name = ? AND n = ?", name, n++).one().data));
+      },
+    });
+    return new Response(body, { headers: { "X-Version": String(w.version) } });
+  }
+
+  async fetch(request) {
+    const url = new URL(request.url), put = request.method === "PUT", digest = /^\/files\/([0-9a-f]{64})$/.exec(url.pathname)?.[1];
+    if (url.pathname === "/files" && !put) return Response.json(this.sql.exec("SELECT name FROM wholes WHERE name <> 'books'").toArray().map((r) => r.name));
+    const name = url.pathname === "/books" ? "books" : digest;
+    if (!name) return new Response(null, { status: 404 });
+    if (!put) return this.send(name);
+    if (name === "books") {
+      const data = await request.arrayBuffer();
+      return this.ctx.storage.transactionSync(() => {
+        const version = this.whole(name)?.version ?? 0;
+        if (url.searchParams.get("after") !== String(version)) return new Response(null, { status: 409 });
+        if (!data.byteLength) return new Response(null, { status: 400 });
+        this.sql.exec("DELETE FROM parts WHERE name = ?", name);
+        let n = 0;
+        for (let at = 0; at < data.byteLength; at += PART) this.sql.exec("INSERT INTO parts VALUES (?, ?, ?)", name, n++, data.slice(at, at + PART));
+        this.sql.exec("INSERT OR REPLACE INTO wholes VALUES (?, ?, ?)", name, n, version + 1);
+        return new Response();
+      });
+    }
+    if (this.whole(name)) return new Response();
+    // Counts as there only when the last part has arrived; the program checks the digest.
+    let n = 0, rest = new Uint8Array();
+    const keep = (part) => this.sql.exec("INSERT OR REPLACE INTO parts VALUES (?, ?, ?)", name, n++, part);
+    for await (const chunk of request.body) {
+      const all = new Uint8Array(rest.length + chunk.length);
+      all.set(rest); all.set(chunk, rest.length); rest = all;
+      while (rest.length >= PART) { keep(rest.slice(0, PART)); rest = rest.slice(PART); }
+    }
+    if (rest.length) keep(rest);
+    this.sql.exec("INSERT OR REPLACE INTO wholes VALUES (?, ?, 1)", name, n);
+    return new Response();
+  }
+}

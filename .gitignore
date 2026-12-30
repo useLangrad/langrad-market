@@ -4,3 +4,6 @@
 .env
 *.key
 *.deploy
+/cloudflare/build
+/cloudflare/.cloudflare
+node_modules

@@ -4,11 +4,11 @@ use anyhow::{Context, Result, ensure};
 use chain::node::{Network, Service};
 use clap::{Parser, Subcommand};
 use market::{Market, Policy, official_token};
-use server::{App, Ask, Body, origin_of, write_price};
+use server::{App, Ask, Body, keep::Keep, origin_of, write_price};
 use std::{
     fs,
     io::Read,
-    path::PathBuf,
+    path::{Path, PathBuf},
     sync::Arc,
     thread,
     time::{Duration, SystemTime},
@@ -49,6 +49,21 @@ enum Command {
         /// Header in which the server in front names the visitor
         #[arg(long)]
         visitor: Option<String>,
+        /// Address of a place that keeps the books and the files, for a server
+        /// whose disk is emptied with each start
+        #[arg(long)]
+        keep: Option<String>,
+        /// Use the rules in this file, if they are not the ones in use
+        #[arg(long)]
+        rules: Option<PathBuf>,
+        /// Wallets that review, once they have signed in, with commas between
+        #[arg(
+            long,
+            env = "LANGRAD_MARKET_REVIEWERS",
+            value_delimiter = ',',
+            default_value = ""
+        )]
+        reviewers: Vec<String>,
     },
 }
 
@@ -76,25 +91,14 @@ fn service(p: &Policy) -> Result<Service> {
 
 fn main() -> Result<()> {
     let a = Args::parse();
+    // The kept books come first, or they would be opened empty.
+    let kept = match &a.command {
+        Command::Serve { keep: Some(at), .. } => Some(Keep::fetch(at, &a.home)?),
+        _ => None,
+    };
     let mut m = Market::open(&a.home)?;
     match a.command {
-        Command::Rules { file } => {
-            let mut p: Policy = serde_json::from_slice(&fs::read(&file)?)
-                .with_context(|| format!("reading {}", file.display()))?;
-            let main = p.chain == Network::Main.number();
-            if p.token.is_empty() && main {
-                p.token = official_token().into();
-            }
-            ensure!(
-                !main || p.token.eq_ignore_ascii_case(official_token()),
-                "the token in the rules is not the one in token.address"
-            );
-            if !p.token.is_empty() {
-                // Before anybody can pay to a wrong address
-                Market::check_rules(&p, &service(&p)?)?;
-            }
-            println!("rules {} count from now on", m.set_policy(&p, clock())?);
-        }
+        Command::Rules { file } => use_rules(&mut m, &file)?,
         Command::Status => {
             let p = m.policy()?;
             let say = |at: &str| {
@@ -128,7 +132,13 @@ fn main() -> Result<()> {
             listen,
             start,
             visitor,
+            keep: _,
+            rules,
+            reviewers,
         } => {
+            if let Some(file) = rules {
+                use_rules(&mut m, &file)?;
+            }
             let p = m.policy()?;
             ensure!(
                 p.checkout.is_empty() || start > 0,
@@ -137,7 +147,7 @@ fn main() -> Result<()> {
             if !p.token.is_empty() {
                 m.check_contracts(&service(&p)?)?;
             }
-            let app = Arc::new(App::new(&a.home, Box::new(service(&p)?)));
+            let app = Arc::new(App::new(&a.home, Box::new(service(&p)?), kept));
             let server =
                 Arc::new(Server::http(&listen).map_err(|e| anyhow::anyhow!("{listen}: {e}"))?);
             println!(
@@ -156,14 +166,63 @@ fn main() -> Result<()> {
                 });
             }
             loop {
-                if let Err(e) = round(&mut m, start) {
+                if let Err(e) = round(&mut m, start).and_then(|()| review_by(&mut m, &reviewers)) {
                     eprintln!("the round did not finish, trying again: {e:#}");
                 }
+                kept_or_end(&app);
                 thread::sleep(Duration::from_secs(15));
             }
         }
     }
     Ok(())
+}
+
+/// The rules in a file count from now on, unless they already do.
+fn use_rules(m: &mut Market, file: &Path) -> Result<()> {
+    let mut p: Policy = serde_json::from_slice(&fs::read(file)?)
+        .with_context(|| format!("reading {}", file.display()))?;
+    let main = p.chain == Network::Main.number();
+    if p.token.is_empty() && main {
+        p.token = official_token().into();
+    }
+    ensure!(
+        !main || p.token.eq_ignore_ascii_case(official_token()),
+        "the token in the rules is not the one in token.address"
+    );
+    if !p.token.is_empty() {
+        // Before anybody can pay to a wrong address
+        Market::check_rules(&p, &service(&p)?)?;
+    }
+    if let Ok(old) = m.policy()
+        && serde_json::to_value(old)? == serde_json::to_value(&p)?
+    {
+        println!("these rules count already");
+        return Ok(());
+    }
+    println!("rules {} count from now on", m.set_policy(&p, clock())?);
+    Ok(())
+}
+
+fn review_by(m: &mut Market, wallets: &[String]) -> Result<()> {
+    for wallet in wallets.iter().map(|w| w.trim()).filter(|w| !w.is_empty()) {
+        // Somebody who has not signed in yet has no account.
+        if let Ok(account) = m.account_of(wallet)
+            && !m.roles(account)?.iter().any(|r| r == "reviewer")
+        {
+            m.give_role(account, "reviewer")?;
+            println!("{wallet} is a reviewer now");
+        }
+    }
+    Ok(())
+}
+
+/// Nothing may be answered that would be forgotten. The next start continues
+/// from the last state that was kept.
+fn kept_or_end(app: &App) {
+    if let Err(e) = app.kept() {
+        eprintln!("ending, because the last change was not kept: {e:#}");
+        std::process::exit(1);
+    }
 }
 
 /// What has to be done again and again
@@ -212,6 +271,7 @@ fn one(app: &App, mut r: tiny_http::Request, visitor: Option<&str>) {
         },
         clock(),
     );
+    kept_or_end(app);
     let mut heads = vec![
         ("Content-Type", a.kind.to_string()),
         (
