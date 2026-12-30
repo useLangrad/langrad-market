@@ -28,7 +28,30 @@ export default {
 
 /// The only way out of the container
 export class ToKept extends WorkerEntrypoint {
-  fetch(request) { return this.env.KEPT.getByName("market").fetch(request); }
+  async fetch(request) {
+    const kept = this.env.KEPT.getByName("market"), name = /^\/files\/([0-9a-f]{64})$/.exec(new URL(request.url).pathname)?.[1];
+    if (request.method !== "PUT" || !name) return kept.fetch(request);
+    // A file is cut here and handed over part by part, each one waited for.
+    // Sent in one piece, 40 MB overload the object that keeps them.
+    if (await kept.whole(name)) return new Response();
+    let n = 0, rest = new Uint8Array();
+    for await (const chunk of request.body) {
+      let at = 0;
+      if (rest.length) {
+        at = Math.min(PART - rest.length, chunk.length);
+        const all = new Uint8Array(rest.length + at);
+        all.set(rest); all.set(chunk.subarray(0, at), rest.length); rest = all;
+        if (rest.length < PART) continue;
+        await kept.part(name, n++, rest); rest = new Uint8Array();
+      }
+      for (; chunk.length - at >= PART; at += PART) await kept.part(name, n++, chunk.slice(at, at + PART));
+      rest = chunk.slice(at);
+    }
+    if (rest.length) await kept.part(name, n++, rest);
+    // Counts as there only when the last part has arrived; the program checks the digest.
+    await kept.done(name, n);
+    return new Response();
+  }
 }
 
 export class Market extends DurableObject {
@@ -136,25 +159,9 @@ export class Kept extends DurableObject {
     if (!name) return new Response(null, { status: 404 });
     if (name === "books") return put ? this.keep(request, url.searchParams.get("after")) : this.books();
     if (!put) return this.send(name);
-    if (this.whole(name)) return new Response();
-    // Counts as there only when the last part has arrived; the program checks the digest.
-    let n = 0, rest = new Uint8Array();
-    const keep = (part) => this.sql.exec("INSERT OR REPLACE INTO parts VALUES (?, ?, ?)", name, n++, part);
-    // A chunk may be the whole file: it is cut where it lies, and never copied as a whole again.
-    for await (const chunk of request.body) {
-      let at = 0;
-      if (rest.length) {
-        at = Math.min(PART - rest.length, chunk.length);
-        const all = new Uint8Array(rest.length + at);
-        all.set(rest); all.set(chunk.subarray(0, at), rest.length); rest = all;
-        if (rest.length < PART) continue;
-        keep(rest); rest = new Uint8Array();
-      }
-      for (; chunk.length - at >= PART; at += PART) keep(chunk.slice(at, at + PART));
-      rest = chunk.slice(at);
-    }
-    if (rest.length) keep(rest);
-    this.sql.exec("INSERT OR REPLACE INTO wholes VALUES (?, ?, 1)", name, n);
-    return new Response();
+    return new Response(null, { status: 404 }); // files come in parts, through ToKept
   }
+
+  part(name, n, data) { this.sql.exec("INSERT OR REPLACE INTO parts VALUES (?, ?, ?)", name, n, data); }
+  done(name, parts) { this.sql.exec("INSERT OR REPLACE INTO wholes VALUES (?, ?, 1)", name, parts); }
 }
