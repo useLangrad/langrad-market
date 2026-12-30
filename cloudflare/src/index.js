@@ -140,10 +140,18 @@ export class Kept extends DurableObject {
     // Counts as there only when the last part has arrived; the program checks the digest.
     let n = 0, rest = new Uint8Array();
     const keep = (part) => this.sql.exec("INSERT OR REPLACE INTO parts VALUES (?, ?, ?)", name, n++, part);
+    // A chunk may be the whole file: it is cut where it lies, and never copied as a whole again.
     for await (const chunk of request.body) {
-      const all = new Uint8Array(rest.length + chunk.length);
-      all.set(rest); all.set(chunk, rest.length); rest = all;
-      while (rest.length >= PART) { keep(rest.slice(0, PART)); rest = rest.slice(PART); }
+      let at = 0;
+      if (rest.length) {
+        at = Math.min(PART - rest.length, chunk.length);
+        const all = new Uint8Array(rest.length + at);
+        all.set(rest); all.set(chunk.subarray(0, at), rest.length); rest = all;
+        if (rest.length < PART) continue;
+        keep(rest); rest = new Uint8Array();
+      }
+      for (; chunk.length - at >= PART; at += PART) keep(chunk.slice(at, at + PART));
+      rest = chunk.slice(at);
     }
     if (rest.length) keep(rest);
     this.sql.exec("INSERT OR REPLACE INTO wholes VALUES (?, ?, 1)", name, n);
