@@ -240,6 +240,28 @@ fn signing_in_works_once() {
     w.done();
 }
 
+/// The rules of the live market today: one level, and its units not set yet.
+#[test]
+fn a_level_without_units_needs_no_fund() {
+    let mut w = world("level-alone");
+    let mut p = rules();
+    p.levels = vec![crate::Level {
+        name: "Holder".into(),
+        from: 100 * ONE,
+        daily_units: 0,
+    }];
+    w.m.set_policy(&p, NOW).unwrap();
+    assert_eq!(w.m.balance("fund", USD).unwrap(), 0);
+    let s = w.m.standing(&held(100)).unwrap();
+    assert_eq!(s.today.map(|l| l.name), Some("Holder".into()));
+    assert!(s.next.is_none(), "there is no higher level");
+    let got = w.m.claim(w.user, &held(100), NOW).unwrap();
+    assert_eq!((&*got.level, got.units, got.left), ("Holder", 0, 0));
+    assert_eq!(w.m.claim(w.user, &held(99), NOW).unwrap().level, "Holder");
+    assert_eq!(w.m.standing(&held(99)).unwrap().today, None);
+    w.done();
+}
+
 #[test]
 fn levels_and_daily_units() {
     let mut w = world("levels");
