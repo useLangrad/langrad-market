@@ -2,6 +2,8 @@
 // each start. Its books and files are kept in the object `Kept`; the program
 // answers only after that (crates/server/src/keep.rs).
 import { DurableObject, WorkerEntrypoint } from "cloudflare:workers";
+import { neon } from "@neondatabase/serverless";
+import { keepBooks, lastBooks } from "./neon.js";
 
 const PART = 1 << 20; // one row may have 2 MB
 // What the program knows. Scanners ask for a thousand other things all day,
@@ -78,7 +80,8 @@ export class Market extends DurableObject {
   }
 }
 
-/// The books as one whole, and the files of workers by their digest.
+/// The books are kept in the Postgres database of the owner (neon.js), with the
+/// last state also here. The files of workers are only here, by their digest.
 /// Cloudflare can bring this back to any moment of the last 30 days.
 export class Kept extends DurableObject {
   constructor(ctx, env) {
@@ -103,25 +106,36 @@ export class Kept extends DurableObject {
     return new Response(body, { headers: { "X-Version": String(w.version) } });
   }
 
+  /// An error of the database is not "there is nothing": the market then waits.
+  async books() {
+    const last = await lastBooks(neon(this.env.DATABASE_URL));
+    if (!last) return this.send("books");
+    return new Response(last.data, { headers: { "X-Version": String(last.version) } });
+  }
+
+  async keep(request, after) {
+    const all = await request.arrayBuffer(), length = Number(request.headers.get("X-Books"));
+    if (!length || length >= all.byteLength) return new Response(null, { status: 400 });
+    const data = all.slice(0, length), tables = JSON.parse(new TextDecoder().decode(all.slice(length)));
+    const sql = neon(this.env.DATABASE_URL), last = await lastBooks(sql, true), version = last?.version ?? this.whole("books")?.version ?? 0;
+    if (after !== String(version)) return new Response(null, { status: 409 });
+    if (!(await keepBooks(sql, version + 1, new Uint8Array(data), tables))) return new Response(null, { status: 409 });
+    this.ctx.storage.transactionSync(() => {
+      this.sql.exec("DELETE FROM parts WHERE name = 'books'");
+      let n = 0;
+      for (let at = 0; at < length; at += PART) this.sql.exec("INSERT INTO parts VALUES ('books', ?, ?)", n++, data.slice(at, at + PART));
+      this.sql.exec("INSERT OR REPLACE INTO wholes VALUES ('books', ?, ?)", n, version + 1);
+    });
+    return new Response();
+  }
+
   async fetch(request) {
     const url = new URL(request.url), put = request.method === "PUT", digest = /^\/files\/([0-9a-f]{64})$/.exec(url.pathname)?.[1];
     if (url.pathname === "/files" && !put) return Response.json(this.sql.exec("SELECT name FROM wholes WHERE name <> 'books'").toArray().map((r) => r.name));
     const name = url.pathname === "/books" ? "books" : digest;
     if (!name) return new Response(null, { status: 404 });
+    if (name === "books") return put ? this.keep(request, url.searchParams.get("after")) : this.books();
     if (!put) return this.send(name);
-    if (name === "books") {
-      const data = await request.arrayBuffer();
-      return this.ctx.storage.transactionSync(() => {
-        const version = this.whole(name)?.version ?? 0;
-        if (url.searchParams.get("after") !== String(version)) return new Response(null, { status: 409 });
-        if (!data.byteLength) return new Response(null, { status: 400 });
-        this.sql.exec("DELETE FROM parts WHERE name = ?", name);
-        let n = 0;
-        for (let at = 0; at < data.byteLength; at += PART) this.sql.exec("INSERT INTO parts VALUES (?, ?, ?)", name, n++, data.slice(at, at + PART));
-        this.sql.exec("INSERT OR REPLACE INTO wholes VALUES (?, ?, ?)", name, n, version + 1);
-        return new Response();
-      });
-    }
     if (this.whole(name)) return new Response();
     // Counts as there only when the last part has arrived; the program checks the digest.
     let n = 0, rest = new Uint8Array();

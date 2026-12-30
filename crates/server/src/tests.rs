@@ -524,6 +524,8 @@ fn keeper() -> (String, Kept) {
         for mut r in server.incoming_requests() {
             let mut body = Vec::new();
             r.as_reader().read_to_end(&mut body).unwrap();
+            let books = r.headers().iter().find(|h| h.field.equiv("X-Books"));
+            let tables = books.map(|h| body.split_off(h.value.as_str().parse().unwrap()));
             let url = r.url().to_string();
             let (path, query) = url.split_once('?').unwrap_or((&url, ""));
             let name = path.rsplit('/').next().unwrap().to_string();
@@ -534,10 +536,11 @@ fn keeper() -> (String, Kept) {
                 } else {
                     k.0 += u64::from(name == "books");
                     k.1.insert(name, body);
+                    k.1.extend(tables.map(|t| ("tables".into(), t)));
                     (200, vec![])
                 }
             } else if path == "/files" {
-                let names: Vec<_> = k.1.keys().filter(|n| *n != "books").collect();
+                let names: Vec<_> = k.1.keys().filter(|n| n.len() == 64).collect();
                 (200, serde_json::to_vec(&names).unwrap())
             } else {
                 k.1.get(&name).map_or((404, vec![]), |b| (200, b.clone()))
@@ -587,6 +590,13 @@ fn an_emptied_server_continues_where_it_was() {
     );
     p.0.kept().unwrap();
     let states = all.lock().unwrap().0;
+    let tables = all.lock().unwrap().1["tables"].clone();
+    let t: serde_json::Value = serde_json::from_slice(&tables).unwrap();
+    assert_eq!(t["creators"]["rows"][0][1], "mira");
+    assert_eq!(t["versions"]["rows"].as_array().unwrap().len(), 1);
+    assert_eq!(t["apps"]["rows"].as_array().unwrap().len(), 1);
+    assert!(!String::from_utf8(tables).unwrap().contains("secret"));
+    assert!(t.get("links").is_none() && t.get("challenges").is_none());
     // Looking changes nothing, so nothing is kept again.
     p.by_app(app.as_str(), "GET", "/api/me", &json!({}));
     p.0.kept().unwrap();

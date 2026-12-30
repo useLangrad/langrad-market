@@ -4,7 +4,8 @@
 //! start continues from the last state that was.
 
 use anyhow::{Context, Result, bail, ensure};
-use rusqlite::Connection;
+use rusqlite::{Connection, types::ValueRef};
+use serde_json::{Map, Value, json};
 use sha2::{Digest, Sha256};
 use std::{
     collections::HashSet,
@@ -40,6 +41,45 @@ fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
 /// A copy without its first 100 bytes, which hold counters of the file format
 fn content(whole: &[u8]) -> &[u8] {
     whole.get(100..).unwrap_or(whole)
+}
+
+/// The same books as tables that a person can read in another database:
+/// `{table: {"columns": [[name, type]], "rows": [[…]]}}`. Codes and secrets for
+/// signing in are left out; only the whole copy has them.
+fn tables(db: &Connection) -> Result<Value> {
+    let mut all = Map::new();
+    let mut names = db.prepare(
+        "SELECT name FROM sqlite_schema WHERE type = 'table' AND name NOT LIKE 'sqlite_%'
+         AND name NOT IN ('links', 'challenges') ORDER BY name",
+    )?;
+    for name in names.query_map([], |r| r.get::<_, String>(0))? {
+        let name = name?;
+        let mut columns = db.prepare("SELECT name, type FROM pragma_table_info(?)")?;
+        let columns = columns
+            .query_map([&name], |r| Ok((r.get(0)?, r.get(1)?)))?
+            .collect::<rusqlite::Result<Vec<(String, String)>>>()?;
+        let columns: Vec<_> = columns.into_iter().filter(|c| c.0 != "secret").collect();
+        let list: Vec<_> = columns.iter().map(|c| format!("\"{}\"", c.0)).collect();
+        let mut rows = db.prepare(&format!("SELECT {} FROM \"{name}\"", list.join(", ")))?;
+        let rows = rows
+            .query_map([], |r| {
+                (0..columns.len())
+                    .map(|i| {
+                        Ok(match r.get_ref(i)? {
+                            ValueRef::Integer(n) => n.into(),
+                            // Postgres refuses this one character; a name with it must not stop the market.
+                            ValueRef::Text(t) => {
+                                String::from_utf8_lossy(t).replace('\0', "").into()
+                            }
+                            _ => Value::Null,
+                        })
+                    })
+                    .collect::<rusqlite::Result<Vec<Value>>>()
+            })?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        all.insert(name, json!({"columns": columns, "rows": rows}));
+    }
+    Ok(all.into())
 }
 
 impl Keep {
@@ -102,7 +142,11 @@ impl Keep {
         let copy = self.home.join("market.copy");
         let _ = fs::remove_file(&copy);
         b.db.execute("VACUUM INTO ?", [copy.to_string_lossy()])?;
-        let whole = fs::read(&copy)?;
+        let mut whole = fs::read(&copy)?;
+        // From the copy, so that both show the same moment
+        let tables = Connection::open(&copy)
+            .map_err(Into::into)
+            .and_then(|db| tables(&db));
         fs::remove_file(&copy)?;
         let digest = Sha256::digest(content(&whole)).to_vec();
         if digest == b.kept {
@@ -110,7 +154,14 @@ impl Keep {
             return Ok(());
         }
         let to = format!("{}/books?after={}", self.at, b.version);
-        let r = self.asks.put(to).send(&whole[..])?;
+        let books = whole.len().to_string();
+        serde_json::to_writer(&mut whole, &tables?)?;
+        // The books, and right after them the tables
+        let r = self
+            .asks
+            .put(to)
+            .header("X-Books", books)
+            .send(&whole[..])?;
         ensure!(
             r.status() == 200,
             "the books were not kept: {}. 409 means that another market writes to the same place",

@@ -23,6 +23,8 @@ export default defineConfig({
       KEPT: bindings.durableObject({ worker: "langrad-market", exportName: "Kept" }),
       // Wallets that may review, with commas between. They sign in once first.
       REVIEWERS: bindings.text(""),
+      // Postgres of the owner. Set it once: cf workers secrets update DATABASE_URL
+      DATABASE_URL: bindings.secret(),
     },
     exports: {
       Market: exports.durableObject({ storage: "sqlite", container: server }),
