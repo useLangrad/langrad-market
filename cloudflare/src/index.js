@@ -4,12 +4,16 @@
 import { DurableObject, WorkerEntrypoint } from "cloudflare:workers";
 
 const PART = 1 << 20; // one row may have 2 MB
+// What the program knows. Scanners ask for a thousand other things all day,
+// which must not start or keep awake anything.
+const KNOWN = /^\/(|(market|glass)\.js|market\.css|icon\.svg|(hand|walk|work|two|person|wave)\.webp|(text|code)\.woff2|api\/[a-z0-9/-]+)$/;
 const IDLE = 2 * 3600 * 1000; // without visitors the program is stopped
 
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
     if (url.protocol !== "https:") return Response.redirect("https://" + url.host + url.pathname + url.search, 301);
+    if (!KNOWN.test(url.pathname)) return new Response("Not found", { status: 404 });
     const heads = new Headers(request.headers);
     // Only Cloudflare knows who asks; what a visitor writes here is replaced.
     heads.set("X-Visitor", request.headers.get("CF-Connecting-IP") ?? "unknown");
@@ -32,24 +36,29 @@ export class Market extends DurableObject {
   }
 
   /// One start at a time, and again after new code, rules or reviewers
-  ready() { return this.starting ??= this.start().catch((e) => { this.starting = undefined; throw e; }); }
+  ready() {
+    if (this.starting && this.up && !this.ctx.container.running) this.starting = undefined; // it ended
+    return this.starting ??= this.start().catch((e) => { this.starting = undefined; throw e; });
+  }
 
   async start() {
-    const c = this.ctx.container, wanted = JSON.stringify([c.images.base, this.env.REVIEWERS]);
-    if (c.running && (await this.ctx.storage.get("runs")) !== wanted) await c.destroy("a newer version");
+    const c = this.ctx.container, wanted = JSON.stringify([c.images.base, this.env.REVIEWERS]), runs = await this.ctx.storage.get("runs");
+    console.log("start", c.running, runs === wanted ? "the same" : "something newer");
+    if (c.running && runs !== wanted) await c.destroy("a newer version");
     if (!c.running) {
-      await c.interceptOutboundHttp("kept.internal", this.ctx.exports.ToKept());
+      await c.interceptOutboundHttp("kept.internal", this.ctx.exports.ToKept({}));
       c.start({ image: c.images.base, instance: "lite", enableInternet: false, env: { LANGRAD_MARKET_REVIEWERS: this.env.REVIEWERS } });
       await this.ctx.storage.put("runs", wanted);
       await c.setInactivityTimeout(IDLE);
     }
-    const again = () => { this.starting = undefined; };
-    this.ctx.waitUntil(c.monitor().then(again, (e) => { console.error("the program ended", String(e)); again(); }));
+    // No monitor() here: while it waits, Cloudflare keeps the old code of this
+    // object for up to 15 minutes after a deploy.
+    this.up = false;
     for (let i = 0; i < 150; i++) {
       try {
         const r = await c.getTcpPort(8080).fetch("http://market/api/state");
         await r.arrayBuffer();
-        if (r.ok) return;
+        if (r.ok) { this.up = true; return; }
       } catch { /* not listening yet */ }
       await new Promise((ok) => setTimeout(ok, 200));
     }

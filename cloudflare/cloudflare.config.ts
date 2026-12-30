@@ -17,11 +17,12 @@ export default defineConfig({
     domains: ["market.langrad.com"],
     workersDev: false,
     previewUrls: false,
+    observability: { logs: { enabled: true } },
     env: {
       MARKET: bindings.durableObject({ worker: "langrad-market", exportName: "Market" }),
       KEPT: bindings.durableObject({ worker: "langrad-market", exportName: "Kept" }),
       // Wallets that may review, with commas between. They sign in once first.
-      REVIEWERS: "",
+      REVIEWERS: bindings.text(""),
     },
     exports: {
       Market: exports.durableObject({ storage: "sqlite", container: server }),
