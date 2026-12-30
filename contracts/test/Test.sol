@@ -6,6 +6,7 @@ import {Token} from "../src/Token.sol";
 
 interface Vm {
     function warp(uint256 time) external;
+    function deal(address who, uint256 balance) external;
     function chainId(uint256 id) external;
     function prank(address sender) external;
     function startPrank(address sender) external;

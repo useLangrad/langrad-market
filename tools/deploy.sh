@@ -5,7 +5,8 @@
 #   tools/deploy.sh send main|test FILE --account NAME  for real, signed by your wallet
 #
 # With the word `registry` as FILE only the Registry is deployed. It needs no
-# token and no other values.
+# token and no other values. A FILE made from tools/orders.example deploys only
+# Orders, which takes the fees for models made to order.
 #
 # `send` also takes --ledger. A private key is never accepted. Nothing that is
 # sent can be taken back. See docs/deploy.md.
@@ -27,6 +28,16 @@ if [ "$file" != registry ]; then
 source "$file"
 
 need() { for n in "$@"; do [ -n "${!n:-}" ] || stop "$n is empty in $file"; done; }
+if [ "${ONLY:-}" = orders ]; then
+need TREASURY OWNER GUARDIAN ORDERS_BUILDER ORDERS_WAIT
+[ -z "${TOKEN_AT:-}" ] || need TOKEN_SYMBOL
+for n in ${TOKEN_AT:+TOKEN_AT} TREASURY OWNER GUARDIAN ORDERS_BUILDER; do
+  [[ ${!n} =~ ^0x[0-9a-fA-F]{40}$ ]] || stop "$n is not an address"
+  printf -v "$n" %s "$("$cast" to-check-sum-address "${!n}")"
+done
+[[ $ORDERS_WAIT =~ ^[0-9]+$ ]] || stop "ORDERS_WAIT is a number of seconds"
+else
+[ -z "${ONLY:-}" ] || stop "ONLY can only be orders"
 [ -n "${TOKEN_AT:-}" ] || need TOKEN_NAME TOKEN_HOLDER
 need TOKEN_SYMBOL TOKEN_SUPPLY TREASURY OWNER GUARDIAN PAYOUT_PROPOSER PAYOUT_APPROVER \
   PAYOUT_BATCH_CAP PAYOUT_DAY_CAP ARBITER ESCROW_REVIEW ESCROW_ARBITER_TIME DEPOSIT_APPEAL DEPOSIT_ARBITER_TIME \
@@ -38,6 +49,7 @@ done
 units() { "$cast" to-wei "$1"; }
 caps="[$(for c in $(tr -d '[] ' <<<"$DEPOSIT_CAPS" | tr , ' '); do units "$c"; done | awk '{print $1}' | paste -sd, -)]"
 fi
+fi
 
 [ "$("$cast" chain-id --rpc-url "$rpc")" = $id ] || stop "$rpc is not chain $id"
 code() { "$cast" code --rpc-url "$rpc" "$1"; }
@@ -46,7 +58,7 @@ if [ "$mode" = send ]; then
   [ -z "$(git -C "$here" status --porcelain)" ] || stop "there are changes that are not committed"
   if [ $net = main ] && [ "$file" != registry ]; then
     # A lost or stolen key of one person must not be enough.
-    for n in OWNER TREASURY $([ -n "${TOKEN_AT:-}" ] || echo TOKEN_HOLDER); do
+    for n in OWNER TREASURY $([ -n "${TOKEN_AT:-}" ] || [ "${ONLY:-}" = orders ] || echo TOKEN_HOLDER); do
       [ "$(code "${!n}")" != 0x ] || stop "$n must be a wallet that needs several people (a contract), and ${!n} is not one"
     done
   fi
@@ -56,17 +68,26 @@ if [ "$mode" = send ]; then
   echo "Network:  $net (chain $id)"
   echo "Pays gas: $from, which has $("$cast" balance --ether --rpc-url "$rpc" "$from") ETH"
   if [ "$file" = registry ]; then
-    TOKEN_SYMBOL=registry
+    word=registry
     echo "Only the Registry. It has no owner, holds no money, and anyone can use it."
+  elif [ "${ONLY:-}" = orders ]; then
+    word=orders
+    echo "Only Orders. It HOLDS THE MONEY of people who paid for a model until it is delivered or paid back."
+    echo "Takes:    ETH$([ -z "${TOKEN_AT:-}" ] || echo " and $TOKEN_SYMBOL at $TOKEN_AT")"
+    echo "Owner:    $OWNER"
+    echo "Treasury: $TREASURY"
+    echo "Builder:  $ORDERS_BUILDER"
+    echo "Wait:     $ORDERS_WAIT seconds until anyone can send an undelivered order's money back"
   else
+    word=$TOKEN_SYMBOL
     if [ -n "${TOKEN_AT:-}" ]; then echo "Token:    $TOKEN_SYMBOL at $TOKEN_AT, there already"
     else echo "Token:    $TOKEN_NAME ($TOKEN_SYMBOL), $TOKEN_SUPPLY in all, to $TOKEN_HOLDER"; fi
     echo "Owner:    $OWNER"
     echo "Treasury: $TREASURY"
   fi
   [ $net = test ] || echo "This is REAL. It cannot be changed or taken back."
-  read -r -p "Type $([ "$file" = registry ] && echo "the word registry" || echo "the symbol of the token") to go on: " typed
-  [ "$typed" = "$TOKEN_SYMBOL" ] || stop "nothing was sent"
+  read -r -p "Type $([ "$word" = "${TOKEN_SYMBOL:-}" ] && echo "the symbol of the token" || echo "the word $word") to go on: " typed
+  [ "$typed" = "$word" ] || stop "nothing was sent"
 elif [ "$mode" = try ]; then
   port=$((20000 + RANDOM % 20000))
   "$bin/anvil" --fork-url "$rpc" --host 127.0.0.1 --port $port --silent & copy=$!
@@ -114,6 +135,26 @@ is() { # ADDRESS QUESTION EXPECTED
   local got; got=$("$cast" call --rpc-url "$rpc" "$1" "$2" | sed 's/ \[.*//; s/^"//; s/"$//')
   [ "$got" = "$3" ] || stop "$2 at $1 says $got, not $3"
 }
+if [ "${ONLY:-}" = orders ]; then
+  none=0x0000000000000000000000000000000000000000
+  if [ -n "${TOKEN_AT:-}" ]; then # A wrong token could never be corrected later, so look first.
+    is "$TOKEN_AT" 'symbol()(string)' "$TOKEN_SYMBOL"
+    is "$TOKEN_AT" 'decimals()(uint8)' 18
+  fi
+  put Orders ORDERS_AT "${TOKEN_AT:-$none}" "$TREASURY" "$OWNER" "$GUARDIAN" "$ORDERS_BUILDER" "$ORDERS_WAIT"
+  # Only the start is compared: further in, the code holds the addresses given above.
+  want=$(cd "$here/contracts" && "$bin/forge" inspect src/Orders.sol:Orders deployedBytecode | cut -c1-200)
+  [ "$("$cast" code --rpc-url "$rpc" "$ORDERS_AT" | cut -c1-200)" = "$want" ] || stop "the code at $ORDERS_AT is not ours"
+  is "$ORDERS_AT" 'token()(address)' "${TOKEN_AT:-$none}"
+  is "$ORDERS_AT" 'treasury()(address)' "$TREASURY"
+  is "$ORDERS_AT" 'owner()(address)' "$OWNER"
+  is "$ORDERS_AT" 'guardian()(address)' "$GUARDIAN"
+  is "$ORDERS_AT" 'builder()(address)' "$ORDERS_BUILDER"
+  is "$ORDERS_AT" 'wait()(uint256)' "$ORDERS_WAIT"
+  is "$ORDERS_AT" 'paused()(bool)' false
+  finish "Orders is there and answers as written."
+  exit
+fi
 if [ -n "${TOKEN_AT:-}" ]; then # A wrong token could never be corrected later, so look first.
   is "$TOKEN_AT" 'symbol()(string)' "$TOKEN_SYMBOL"
   is "$TOKEN_AT" 'decimals()(uint8)' 18

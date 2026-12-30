@@ -1,6 +1,6 @@
 # Langrad contracts
 
-Seven small Solidity contracts for an EVM chain.
+Eight small Solidity contracts for an EVM chain.
 
 **Not audited. Test networks only.** Do not put real money in them.
 
@@ -33,6 +33,18 @@ is paid whole or not at all, and only once. There is a limit per list and a limi
 The seller can refund and the buyer can release at any point before the job ends. When a job ends,
 the money is noted as owed. `withdraw(account)` then sends it to that account. Anyone may call it, but
 the money only goes to the account it belongs to.
+
+**Orders.** Holds what a person paid for a model made to order, in ETH or in the token.
+
+1. The payer pays an order, named by a hash that the shop gave. The money stays in the contract.
+2. The builder, the key of the server that makes the models, marks the order delivered with a hash of the
+   result. The money is then the treasury's.
+3. The builder can pay an order back at any time. If nothing was delivered after the wait, anyone can
+   send the money back to the payer.
+
+The money of an order can only ever go to the treasury or back to its payer. When an order ends, the
+money is noted as owed, and `withdraw(account)` or `withdrawTokens(account)` sends it to that account.
+A pause stops new payments only.
 
 **Collateral.** Deposits that stand behind work.
 
@@ -73,6 +85,10 @@ number. It does not buy anything. Buying is done and recorded somewhere else.
 | Escrow | seller | deliver, refund |
 | Escrow | arbiter | split a disputed job between its buyer and seller |
 | Escrow | anyone | late refund, claim for the seller after the review time, settle when the arbiter is silent, trigger a withdrawal |
+| Orders | anyone | pay an order, trigger a withdrawal, send an undelivered order's money back after the wait |
+| Orders | builder | mark an order delivered, pay one back at any time |
+| Orders | guardian | pause new payments, nothing else |
+| Orders | owner | name another builder, pause, unpause, offer ownership |
 | Collateral | depositor | deposit, lock for a job, answer a claim, request, cancel and make a withdrawal |
 | Collateral | client of the job | release, claim |
 | Collateral | arbiter | decide a claim, up to that job's part |
@@ -106,12 +122,21 @@ and also a multisig. The contracts cannot check either of these.
 - A buyer who does nothing during the review time pays the seller, even for a bad result.
 - The half and half rule can reward a dishonest side when the arbiter is silent.
 - Escrow and Collateral have no pause and no admin.
+- The Orders builder is one key on a server. Whoever has it can mark every open order delivered without
+  building anything, which gives the money to the treasury, or pay every order back. It cannot send money
+  anywhere else. The owner can name another builder.
+- Orders lets the payer choose the amount. Whoever builds must check that the order, payer, currency,
+  amount and expiry in the event match the quote, wait until the block is final, and pay back what does
+  not match.
+- An order paid to Orders by a contract that refuses ETH can be paid back only once that contract takes ETH.
+- The treasury and the wait of Orders are fixed at deployment, and so is whether it takes a token.
 - In Collateral the arbiter decides once. There is no second appeal after that decision.
 - A cooldown only delays money that is not locked. It is not at risk while it waits.
 - A Buyback period is used up by its first proposal, even if that is cancelled or runs out. The spending
   limit and surplus are only reported numbers. The contract cannot check the purchase.
 - Tokens sent to Buyback can only be burned, never taken out. If the buyback stays off, they stay there.
-- Tokens sent straight to Checkout, Escrow or Collateral with a plain transfer are lost.
+- Tokens sent straight to Checkout, Escrow, Collateral or Orders with a plain transfer are lost. Orders
+  refuses ETH that comes without an order.
 - Tokens that take a fee on transfer are refused. Tokens that change balances by themselves must not be used.
 - Hashes are stored as given. The Registry cannot tell what a hash stands for, whether a benchmark is real,
   or whether somebody copied another agent's hash. Hash short or guessable data together with a random value.

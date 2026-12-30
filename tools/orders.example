@@ -1,0 +1,27 @@
+# For deploying only Orders, the contract that takes the fees for models made
+# to order. Copy this file, fill in every value, and give the copy to
+# tools/deploy.sh. Never put a private key or a recovery phrase here. Only
+# public addresses. Nothing here can be changed later, except the builder.
+ONLY="orders"
+
+# Leave empty to take only ETH. A token can never be added later: for that a
+# new Orders is deployed.
+TOKEN_AT=""
+TOKEN_SYMBOL=""
+
+# Gets the money of delivered orders. Fixed forever.
+TREASURY=""
+# Can name another builder, unpause, and pass ownership on. On the main network:
+# a wallet that needs several people, never a single person's.
+OWNER=""
+# Can only pause new payments
+GUARDIAN=""
+# The key of the server that builds the models. It says that an order was
+# delivered and can pay one back. It can never send money anywhere else.
+ORDERS_BUILDER=""
+# Seconds after which anyone can send the money of an undelivered order back.
+# Between 3600 (one hour) and 2592000 (30 days). 604800 is seven days.
+ORDERS_WAIT="604800"
+
+# If a deployment stopped halfway, put the address it printed here.
+ORDERS_AT=""

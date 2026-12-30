@@ -47,6 +47,28 @@ tools/deploy.sh send main registry --account deployer
 
 `tools/go-live.sh` does all of it in one go for the owner of the wallet: it makes a new encrypted wallet, waits for the ETH, and deploys.
 
+## Only Orders
+
+Orders takes the fees for models made to order on langrad.com/own-model. It works without the token,
+with ETH alone, so it does not have to wait for the launch. A token can never be added to a deployed
+Orders: for that a new one is deployed.
+
+```sh
+cp tools/orders.example my.orders          # outside this repository; only public addresses
+tools/deploy.sh try main my.orders         # rehearsal on a local copy; sends nothing
+tools/deploy.sh send test my.orders --account deployer
+tools/deploy.sh send main my.orders --account deployer
+```
+
+In the rehearsal on 30 December 2026 it cost about 0.00002 ETH.
+
+Orders **holds other people's money**. Before the main network:
+
+- It is not audited. Until it is, keep little in it: withdraw to the treasury often and take small fees.
+- `OWNER` and `TREASURY` must be wallets that need several people. The script refuses others there.
+- The builder that makes the models must exist and work. Money taken before that is money taken for nothing.
+- Use it on the test network first, with the page and the server, for every way an order can end.
+
 ## Known doubts for the audit
 
 - Whoever controls `OWNER` can change who pays out, at once. A waiting time would help.
