@@ -1,6 +1,6 @@
 # Market, credits and earnings
 
-**Test version.** Its website works on a local computer with test keys. GRAD is live on Robinhood Chain at `0xFEFC6652B039FE99046Fc07EF1B7B6DE9B99E883`. Any other address is not ours. What is open and what is not: [langrad.com/token](https://langrad.com/token/). The market reads how much a wallet holds; there is no price, and nothing is bought or paid out. The contracts are not audited. Everything here runs with made-up numbers in tests and on a chain that exists only on the developer's computer.
+**Test version.** Its website works on a local computer with test keys. GRAD is live on Robinhood Chain at `0xFEFC6652B039FE99046Fc07EF1B7B6DE9B99E883`. Any other address is not ours. What is open and what is not: [langrad.com/token](https://langrad.com/token/). The market reads how much a wallet holds; there is no price, and nothing is bought or paid out. The contracts are not audited. The Registry and Orders are on the main network. The rest is only tested, with made-up numbers.
 
 `crates/market` keeps the books. `contracts` holds the contracts ([who may do what](../contracts/README.md)). The program never holds a key and never sends a transaction: it prepares calls, and people sign them with their own wallets.
 

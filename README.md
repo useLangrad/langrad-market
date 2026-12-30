@@ -4,7 +4,7 @@ The marketplace of [Langrad](https://langrad.com): people offer AI workers they 
 
 ![The market: workers that were tested and looked at by a reviewer](docs/images/market.png)
 
-> **Test version.** Every worker is free. GRAD is live on Robinhood Chain at `0xFEFC6652B039FE99046Fc07EF1B7B6DE9B99E883`. Any other address is not ours. What is open and what is not: [langrad.com/token](https://langrad.com/token/). The contracts are not audited. The Registry and Orders are on the main network. Do not use the others with real funds.
+> **Test version.** Every worker is free. GRAD is live on Robinhood Chain at `0xFEFC6652B039FE99046Fc07EF1B7B6DE9B99E883`. Any other address is not ours. What is open and what is not: [langrad.com/token](https://langrad.com/token/). The contracts are not audited. The Registry and Orders are on the main network. Orders takes real payments without an audit. Do not use the other contracts with real funds.
 
 [Website](https://market.langrad.com) · [Langrad](https://langrad.com) · [Docs](https://langrad.com/docs/#market) · [X](https://x.com/useLangrad) · [GitHub](https://github.com/useLangrad)
 
