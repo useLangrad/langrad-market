@@ -97,6 +97,8 @@ pub struct Listed {
     /// Measured by the creator, and by a reviewer
     pub tests: Option<Tests>,
     pub checked: Option<Tests>,
+    /// Its entry in the public Registry, if the creator made one
+    pub onchain: Option<crate::record::Record>,
 }
 
 pub(crate) struct Version {
@@ -325,7 +327,7 @@ impl Market {
         );
         let mut q = self.0.prepare(
             "SELECT listing || '@v' || n, id, about, terms, read_, write_, sponsored, digest,
-                    base, tests, checked
+                    base, tests, checked, onchain
              FROM versions WHERE state = 'active' AND (listing LIKE ?1 ESCAPE '\\' OR about LIKE ?1 ESCAPE '\\')
              ORDER BY listing, n DESC LIMIT 200",
         )?;
@@ -342,6 +344,7 @@ impl Market {
                 base: package::short(&r.get::<_, String>(8)?),
                 tests: package::tests(&r.get::<_, String>(9)?),
                 checked: package::tests(&r.get::<_, String>(10)?),
+                onchain: crate::record::read(&r.get::<_, String>(11)?),
             })
         })?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)

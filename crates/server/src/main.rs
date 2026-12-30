@@ -64,6 +64,9 @@ enum Command {
             default_value = ""
         )]
         reviewers: Vec<String>,
+        /// Address of the Registry on the chain, where creators can enter their versions
+        #[arg(long, env = "LANGRAD_MARKET_REGISTRY")]
+        registry: Option<String>,
     },
 }
 
@@ -135,6 +138,7 @@ fn main() -> Result<()> {
             keep: _,
             rules,
             reviewers,
+            registry,
         } => {
             if let Some(file) = rules {
                 use_rules(&mut m, &file)?;
@@ -147,7 +151,10 @@ fn main() -> Result<()> {
             if !p.token.is_empty() {
                 m.check_contracts(&service(&p)?)?;
             }
-            let app = Arc::new(App::new(&a.home, Box::new(service(&p)?), kept));
+            let registry = registry.filter(|r| !r.trim().is_empty());
+            let registry = registry.map(|r| chain::value::address(&r)).transpose()?;
+            let app = App::new(&a.home, Box::new(service(&p)?), kept).with_registry(registry);
+            let app = Arc::new(app);
             let server =
                 Arc::new(Server::http(&listen).map_err(|e| anyhow::anyhow!("{listen}: {e}"))?);
             println!(

@@ -31,7 +31,7 @@ Nobody can review their own version, decide their own dispute, approve their own
 - No card payments.
 - Related accounts of one person are found only when they are the same account. Someone with two wallets can still use their own worker with included units.
 - The operator chooses which computer ran a call and how much was used; checking that independently is not built.
-- Deposits, the registry and burning exist as contracts and are not connected to the books.
+- Deposits and burning exist as contracts and are not connected to the books. The Registry is connected: a creator can enter a version on the market in it with their own wallet, and the page then shows the transaction.
 - One SQLite file, for one server.
 
 ## Tests

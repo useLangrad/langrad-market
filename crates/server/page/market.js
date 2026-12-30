@@ -97,6 +97,41 @@ const send = async (from, call) => {
   throw new Error(`The chain has not taken it yet: ${tx}. Look again later and do not send it twice.`);
 };
 
+/// The entry of a version in the public Registry, for anybody to look at
+const proof = (at, r) => {
+  const p = box(at, "p", "note proof", "On the chain: "), a = put(p, "a", `${r.tx.slice(0, 10)}…${r.tx.slice(-8)}`);
+  a.href = `${state.explorer}/tx/${r.tx}`; a.target = "_blank"; a.rel = "noopener"; a.title = "Transaction " + r.tx;
+  a.onclick = (e) => e.stopPropagation();
+};
+// register(bytes32), addVersion(uint256,bytes32) and the event VersionAdded of contracts/src/Registry.sol
+const REGISTER = "0xe1fa8e84", ADD = "0x8f89890d", ADDED = "0x20de034c6b227d18184b56f6453713bc5bc4713671092b9e0508f043b19567ef";
+/// The creator enters a version with their own wallet; the market then looks at the chain.
+const onChain = (c, x) => {
+  if (x.onchain) return proof(c, x.onchain);
+  if (!state.registry) return;
+  pill(box(c, "div", "acts"), "Put on chain", async () => {
+    // What was sent and not yet confirmed here is not sent, and paid for, twice.
+    const key = "chain:" + x.version;
+    let sent = JSON.parse(localStorage.getItem(key) ?? "null");
+    if (!sent) {
+      const name = (w) => w.id.split("@")[0], before = me.work.find((w) => w.onchain?.registry === state.registry && name(w) === name(x));
+      if (!await sure("Enter this version in the public Registry?", "Enter it", `Your wallet signs one transaction on ${NAMES[state.chain]?.[0] ?? "the chain"}. It costs a little ETH and moves nothing else. Your wallet and the fingerprint of the file stay public for ever.`)) return;
+      const from = await wallet();
+      if (from.toLowerCase() !== me.wallet) throw new Error("Choose the wallet you signed in with: " + me.wallet);
+      const tx = await send(from, { to: state.registry, data: before ? ADD + before.onchain.agent.toString(16).padStart(64, "0") + x.digest : REGISTER + x.digest });
+      const r = await chosen.provider.request({ method: "eth_getTransactionReceipt", params: [tx] });
+      const log = r.logs.find((l) => l.address.toLowerCase() === state.registry && l.topics[0] === ADDED);
+      if (!log) throw new Error("The transaction made no entry: " + tx);
+      sent = { version: x.version, agent: Number(BigInt(log.topics[1])), block: Number(BigInt(r.blockNumber)), tx };
+      localStorage.setItem(key, JSON.stringify(sent));
+    }
+    try { await api("onchain", sent); } catch (e) { if (e.why && e.why !== "wait") localStorage.removeItem(key); throw e; }
+    localStorage.removeItem(key);
+    await load(); await workers();
+    say("It is on the chain now. Anybody can look at the transaction.");
+  }, true);
+};
+
 $("sign").onclick = () => run($("sign"), async () => {
   if (me) { await api("sign-out", {}); chosen = undefined; return load(); }
   const from = await wallet();
@@ -184,6 +219,7 @@ const more = (w, acts) => {
   if (w.base) { const b = put(c, "div"); put(b, "h3", "Trained on"); box(b, "p", "note", `${w.base.name}, licence ${w.base.license}, ${size(w.base.bytes)}. Langrad downloads it by itself if you do not have it.`); }
   const l = put(c, "div"); put(l, "h3", "What you may do with it"); box(l, "p", "terms", w.terms);
   put(put(l, "p"), "code", "SHA-256 " + w.digest);
+  if (w.onchain) proof(l, w.onchain);
   d.onclick = (e) => { if (e.target === d) close(); };
   d.showModal(); d.scrollTop = 0;
 };
@@ -231,6 +267,7 @@ const workers = async () => {
     box(c, "p", "about", w.about);
     const x = w.checked ?? w.tests;
     if (x) bars(c, x, w.checked ? "A reviewer measured" : "Its creator measured");
+    if (w.onchain) proof(c, w.onchain);
   });
 };
 
@@ -289,7 +326,7 @@ const load = async () => {
     const c = good(w, i, x.id, "", { review: "In review", active: "On the market", refused: "Refused", rejected: "Refused", withdrawn: "Not offered", blocked: "Blocked" }[x.state] ?? x.state);
     if (x.state === "review") box(c, "p", "note", me.uploaded[i] ? "A reviewer tests it next." : "The file did not arrive: hand it in again from Langrad.");
     if (x.note) box(c, "p", "note", x.note);
-    if (x.state === "active") offerForm(c, x);
+    if (x.state === "active") { onChain(c, x); offerForm(c, x); }
   });
   if (role("reviewer")) {
     const at = $("queue"); at.replaceChildren();

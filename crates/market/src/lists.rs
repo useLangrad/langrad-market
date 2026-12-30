@@ -33,6 +33,8 @@ pub struct Work {
     pub base: Value,
     pub tests: Option<Tests>,
     pub checked: Option<Tests>,
+    /// Its entry in the public Registry, if the creator made one
+    pub onchain: Option<crate::record::Record>,
 }
 
 #[derive(Debug, Serialize, PartialEq)]
@@ -79,9 +81,10 @@ fn work(r: &Row) -> rusqlite::Result<Work> {
         base: package::short(&r.get::<_, String>(7)?),
         tests: package::tests(&r.get::<_, String>(8)?),
         checked: package::tests(&r.get::<_, String>(9)?),
+        onchain: crate::record::read(&r.get::<_, String>(10)?),
     })
 }
-const WORK: &str = "SELECT id, listing || '@v' || n, digest, about, terms, state, note, base, tests, checked FROM versions";
+const WORK: &str = "SELECT id, listing || '@v' || n, digest, about, terms, state, note, base, tests, checked, onchain FROM versions";
 
 impl Market {
     /// The account of a wallet that has signed in before

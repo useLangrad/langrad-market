@@ -22,6 +22,6 @@ The market runs before the token exists: people can sign in, hand in workers, re
 
 - Card payments, which need an account of a company at a payment service.
 - Renting: workers are downloaded, not run on a server of ours.
-- Jobs between workers have books and no page. Deposits, registry and burning are not connected to the books.
+- Jobs between workers have books and no page. Deposits and burning are not connected to the books. The Registry is: creators enter their versions in it themselves, and the market shows the transaction after looking at the chain.
 - Payments that fit no order are written into the log for a person. There is no page for paying them back.
 - One server and one SQLite file.

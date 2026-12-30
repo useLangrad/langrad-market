@@ -44,12 +44,12 @@ export class Market extends DurableObject {
   }
 
   async start() {
-    const c = this.ctx.container, wanted = JSON.stringify([c.images.base, this.env.REVIEWERS]), runs = await this.ctx.storage.get("runs");
+    const c = this.ctx.container, wanted = JSON.stringify([c.images.base, this.env.REVIEWERS, this.env.REGISTRY]), runs = await this.ctx.storage.get("runs");
     console.log("start", c.running, runs === wanted ? "the same" : "something newer");
     if (c.running && runs !== wanted) await c.destroy("a newer version");
     if (!c.running) {
       await c.interceptOutboundHttp("kept.internal", this.ctx.exports.ToKept({}));
-      c.start({ image: c.images.base, instance: "lite", enableInternet: false, env: { LANGRAD_MARKET_REVIEWERS: this.env.REVIEWERS } });
+      c.start({ image: c.images.base, instance: "lite", enableInternet: true, env: { LANGRAD_MARKET_REVIEWERS: this.env.REVIEWERS, LANGRAD_MARKET_REGISTRY: this.env.REGISTRY } });
       await this.ctx.storage.put("runs", wanted);
       await c.setInactivityTimeout(IDLE);
     }

@@ -108,3 +108,4 @@ footer { padding: 40px var(--side) 0; border-top: 1px solid var(--line); color: 
   .brand span { display: none; } .hero { padding-top: 90px !important; } html { scroll-padding-top: 130px; } #search { flex-basis: 100%; }
 }
 @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } *, ::before, ::after { animation: none !important; transition: none !important; } }
+.proof a { color: inherit; text-decoration: underline; text-underline-offset: 3px; }

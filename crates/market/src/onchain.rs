@@ -84,7 +84,7 @@ fn block(node: &dyn Node, tag: &str) -> Result<(u64, i64)> {
     ))
 }
 
-fn right_chain(node: &dyn Node, p: &Policy) -> Result<()> {
+pub(crate) fn right_chain(node: &dyn Node, p: &Policy) -> Result<()> {
     let n = node.ask(&Ask::ChainNumber)?;
     ensure!(
         number(n.as_str().unwrap_or("0x0"))? == u128::from(p.chain),

@@ -160,6 +160,8 @@ pub struct App {
     home: PathBuf,
     node: Chain,
     keep: Option<Keep>,
+    /// The Registry on the chain, where creators can enter their versions
+    registry: Option<String>,
     sessions: Mutex<HashMap<String, (i64, i64)>>,
     asked: Mutex<HashMap<String, (i64, u32)>>,
 }
@@ -295,6 +297,13 @@ struct Buy {
     key: String,
 }
 #[derive(Deserialize)]
+struct OnChain {
+    version: i64,
+    agent: u64,
+    block: u64,
+    tx: String,
+}
+#[derive(Deserialize)]
 struct Id {
     id: i64,
 }
@@ -330,9 +339,15 @@ impl App {
             home: home.into(),
             node,
             keep,
+            registry: None,
             sessions: Mutex::default(),
             asked: Mutex::default(),
         }
+    }
+
+    pub fn with_registry(mut self, registry: Option<String>) -> Self {
+        self.registry = registry;
+        self
     }
 
     /// Everything written so far is kept elsewhere too, if there is such a
@@ -467,6 +482,8 @@ impl App {
                     "chain": p.chain, "token": p.token, "checkout": p.checkout, "payouts": p.payouts,
                     "credits": !p.checkout.is_empty() && price(&self.home).is_ok(),
                     "levels": p.levels, "sale": p.sale, "fund": m.public_fund()?, "paid_out": m.public_payouts()?,
+                    "registry": self.registry,
+                    "explorer": chain::node::Network::from_number(p.chain).ok().map(chain::node::Network::explorer),
                 }))
             }
             ("GET", "/api/workers") => {
@@ -556,7 +573,7 @@ impl App {
                     .collect();
                 done(json!({
                     "pass": m.pass(a, now)?, "creator": m.creator_name(a)?, "work": work, "uploaded": there,
-                    "licences": m.licences(a)?, "earned": m.earned(a, now)?, "roles": m.roles(a)?,
+                    "licences": m.licences(a)?, "earned": m.earned(a, now)?, "roles": m.roles(a)?, "wallet": m.wallet(a)?,
                     "apps": m.apps(a)?,
                 }))
             }
@@ -653,6 +670,17 @@ impl App {
                 done(
                     json!({"offer": m.offer(a, o.version, kind(&o.kind)?, o.price, o.days, o.seats)?}),
                 )
+            }
+            ("POST", "/api/onchain") => {
+                let (a, o): (_, OnChain) = (me()?, read(q.body)?);
+                self.limit(&format!("text {}", q.from), TEXTS, now)?;
+                let registry = self.registry.as_deref();
+                let registry = registry
+                    .ok_or_else(|| no("missing", "this market enters nothing on the chain"))?;
+                let node = self.node.as_ref();
+                done(serde_json::to_value(m.record(
+                    node, registry, a, o.version, o.agent, o.block, &o.tx,
+                )?)?)
             }
             ("POST", "/api/withdraw") => {
                 let (a, i): (_, Id) = (me()?, read(q.body)?);

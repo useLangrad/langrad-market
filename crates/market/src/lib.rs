@@ -13,6 +13,7 @@ pub mod package;
 pub mod pass;
 pub mod pay;
 pub mod public;
+pub mod record;
 pub mod usage;
 
 #[cfg(test)]
@@ -216,7 +217,11 @@ impl Market {
         .concat();
         Ok(Self(learn::open_private(
             &home.join("market.db"),
-            &[&tables, &[catalog::MORE, apps::TABLES].concat()],
+            &[
+                &tables,
+                &[catalog::MORE, apps::TABLES].concat(),
+                record::MORE,
+            ],
         )?))
     }
 

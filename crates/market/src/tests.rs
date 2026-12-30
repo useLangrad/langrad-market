@@ -1220,3 +1220,58 @@ fn a_computer_is_connected_once_and_by_the_right_person() {
     assert_eq!(code(w.m.app_account(&own, NOW)), "sign-in");
     w.done();
 }
+
+/// A chain service that says who made an entry and which entries a block has
+struct Entries {
+    creator: String,
+    logs: serde_json::Value,
+}
+impl chain::node::Node for Entries {
+    fn ask(&self, q: &chain::node::Ask) -> anyhow::Result<serde_json::Value> {
+        use chain::node::Ask;
+        Ok(match q {
+            Ask::ChainNumber => format!("0x{:x}", rules().chain).into(),
+            Ask::Read(..) => {
+                format!("{}{}", chain::value::padded(&self.creator), "0".repeat(192)).into()
+            }
+            Ask::Logs { .. } => self.logs.clone(),
+            _ => anyhow::bail!("not asked here"),
+        })
+    }
+}
+
+#[test]
+fn only_a_true_entry_on_the_chain_is_remembered() {
+    let mut w = world("chain");
+    let tx = format!("0x{}", "cd".repeat(32));
+    let node = |creator: u8, data: &str, tx: &str| Entries {
+        creator: wallet(creator),
+        logs: serde_json::json!([{
+            "address": C, "transactionHash": tx, "data": format!("0x{data}"),
+            "topics": ["0x00", format!("0x{:064x}", 7), format!("0x{:064x}", 2)],
+        }]),
+    };
+    let (maker, user, v) = (w.maker, w.user, w.v);
+    let mut enter = |n: &Entries, who: i64, tx: &str| w.m.record(n, C, who, v, 7, 90, tx);
+    // Made by another wallet, for another file, in another transaction, or asked by somebody else
+    assert_eq!(code(enter(&node(2, HASH, &tx), maker, &tx)), "denied");
+    assert_eq!(code(enter(&node(1, HASH2, &tx), maker, &tx)), "denied");
+    let other = format!("0x{}", "ee".repeat(32));
+    assert_eq!(code(enter(&node(1, HASH, &other), maker, &tx)), "denied");
+    assert_eq!(code(enter(&node(1, HASH, &tx), user, &tx)), "missing");
+    assert_eq!(code(enter(&node(1, HASH, &tx), maker, "0x12")), "invalid");
+    let r = enter(
+        &node(1, HASH, &tx),
+        maker,
+        &tx.to_uppercase().replace("0X", "0x"),
+    )
+    .unwrap();
+    assert_eq!(
+        (r.agent, r.n, r.block, r.tx.as_str()),
+        (7, 2, 90, tx.as_str())
+    );
+    assert_eq!(code(enter(&node(1, HASH, &tx), maker, &tx)), "conflict");
+    assert_eq!(w.m.search("rust").unwrap()[0].onchain.as_ref(), Some(&r));
+    assert_eq!(w.m.my_work(maker).unwrap()[0].onchain.as_ref(), Some(&r));
+    w.done();
+}
