@@ -56,14 +56,26 @@ const api = async (path, body, method = body === undefined ? "GET" : "POST") => 
   return v;
 };
 
+/// What the person chose in the window of Privy: { address, provider }. It is
+/// loaded when it is needed the first time (wallet.js, made from the folder wallet).
+let chosen, loading;
 const wallet = async () => {
-  if (!window.ethereum) throw new Error("There is no wallet in this browser. Open this page in the browser where your wallet is.");
-  const [from] = await window.ethereum.request({ method: "eth_requestAccounts" });
-  return from;
+  if (chosen) return chosen.address;
+  if (!window.chooseWallet) await (loading ??= new Promise((ok, no) => {
+    const s = document.createElement("script");
+    s.src = "/wallet.js"; s.onload = ok;
+    s.onerror = () => { loading = undefined; s.remove(); no(new Error("The wallet window could not be loaded. Try again.")); };
+    document.head.append(s);
+  }));
+  const now = await window.chooseWallet();
+  // Another account in the wallet, or none any more: choose again next time.
+  now.provider.on?.("accountsChanged", () => { chosen = undefined; });
+  chosen = now;
+  return chosen.address;
 };
 const NAMES = { 4663: ["Robinhood Chain", "https://rpc.mainnet.chain.robinhood.com"], 46630: ["Robinhood Chain Testnet", "https://rpc.testnet.chain.robinhood.com"] };
 const network = async () => {
-  const w = window.ethereum, chainId = "0x" + state.chain.toString(16);
+  const w = chosen.provider, chainId = "0x" + state.chain.toString(16);
   try { await w.request({ method: "wallet_switchEthereumChain", params: [{ chainId }] }); } catch (e) {
     const known = NAMES[state.chain];
     if (!known || (e.code !== 4902 && e.data?.originalError?.code !== 4902)) throw e;
@@ -73,11 +85,12 @@ const network = async () => {
 };
 /// Sends one call and waits until it is in a block.
 const send = async (from, call) => {
+  const { provider } = chosen;
   await network();
-  const tx = await window.ethereum.request({ method: "eth_sendTransaction", params: [{ from, to: call.to, data: call.data, value: "0x0" }] });
+  const tx = await provider.request({ method: "eth_sendTransaction", params: [{ from, to: call.to, data: call.data, value: "0x0" }] });
   say(`Sent: ${tx}. Waiting for the chain.`);
   for (let i = 0; i < 90; i++) {
-    const r = await window.ethereum.request({ method: "eth_getTransactionReceipt", params: [tx] });
+    const r = await provider.request({ method: "eth_getTransactionReceipt", params: [tx] });
     if (r) { if (Number(r.status) !== 1) throw new Error(`The chain refused it: ${tx}`); return tx; }
     await new Promise((ok) => setTimeout(ok, 2000));
   }
@@ -85,11 +98,12 @@ const send = async (from, call) => {
 };
 
 $("sign").onclick = () => run($("sign"), async () => {
-  if (me) { await api("sign-out", {}); return load(); }
+  if (me) { await api("sign-out", {}); chosen = undefined; return load(); }
   const from = await wallet();
+  say("Now sign the message in your wallet. It moves no money.");
   const { message } = await api("challenge", { wallet: from });
   const hex = "0x" + [...new TextEncoder().encode(message)].map((b) => b.toString(16).padStart(2, "0")).join("");
-  await api("sign-in", { message, signature: await window.ethereum.request({ method: "personal_sign", params: [hex, from] }) });
+  await api("sign-in", { message, signature: await chosen.provider.request({ method: "personal_sign", params: [hex, from] }) });
   await load();
 });
 $("claim").onclick = () => run($("claim"), async () => { await api("claim", {}); await load(); });
@@ -237,7 +251,7 @@ const offerForm = (c, w) => {
 const load = async () => {
   state = await api("state");
   try { me = await api("me"); } catch (e) { if (e.why !== "sign-in") throw e; me = undefined; }
-  $("sign").textContent = me ? "Sign out" : "Sign in with a wallet";
+  $("sign").textContent = me ? "Sign out" : "Connect wallet";
   for (const e of document.querySelectorAll(".mine")) e.hidden = !me;
   $("token").textContent = state.token ? `The token of Langrad is ${state.token} on chain ${state.chain}. Any other address is not ours.` : "The token of Langrad is not there yet. Any token that claims to be it is not ours.";
   $("buy").hidden = !state.credits; $("closed").hidden = state.credits; $("claim").hidden = !state.token || !state.levels.length;

@@ -284,9 +284,13 @@ fn one(app: &App, mut r: tiny_http::Request, visitor: Option<&str>) {
         ("X-Content-Type-Options", "nosniff".into()),
         ("Referrer-Policy", "no-referrer".into()),
         (
+            // The hash is of an empty style, which the window of Privy fills by itself.
             "Content-Security-Policy",
-            "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; \
-             img-src 'self'; font-src 'self'; \
+            "default-src 'none'; script-src 'self'; \
+             style-src 'self' 'sha256-47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU=' \
+             'sha256-QlwpTd7Ve6xx/zCJuRcdEKxpvG41xq7uvysQt5tkwaY='; \
+             connect-src 'self' https://auth.privy.io; frame-src https://auth.privy.io; \
+             img-src 'self' data:; font-src 'self'; \
              base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
                 .into(),
         ),

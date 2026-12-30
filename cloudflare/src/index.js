@@ -8,7 +8,7 @@ import { keepBooks, lastBooks } from "./neon.js";
 const PART = 1 << 20; // one row may have 2 MB
 // What the program knows. Scanners ask for a thousand other things all day,
 // which must not start or keep awake anything.
-const KNOWN = /^\/(|(market|glass)\.js|market\.css|icon\.svg|(hand|walk|work|two|person|wave)\.webp|(text|code)\.woff2|api\/[a-z0-9/-]+)$/;
+const KNOWN = /^\/(|(market|glass|wallet)\.js|market\.css|icon\.svg|(hand|walk|work|two|person|wave)\.webp|(text|code)\.woff2|api\/[a-z0-9/-]+)$/;
 const IDLE = 2 * 3600 * 1000; // without visitors the program is stopped
 
 export default {

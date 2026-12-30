@@ -90,8 +90,14 @@ macro_rules! picture {
         )
     };
 }
-/// The pictures and fonts of the website of Langrad
-const PICTURES: [(&str, &str, &[u8]); 8] = [
+/// The pictures and fonts of the website of Langrad, and the window for wallets
+const PICTURES: [(&str, &str, &[u8]); 9] = [
+    // Made from the folder `wallet`; here because it is big and seldom changes
+    (
+        "/wallet.js",
+        "text/javascript; charset=utf-8",
+        include_bytes!("../page/wallet.js"),
+    ),
     picture!("hand"),
     picture!("walk"),
     picture!("work"),
