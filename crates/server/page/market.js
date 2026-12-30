@@ -228,9 +228,13 @@ const linking = async () => {
   $("link").hidden = !code;
   if (!code) return;
   $("allow").hidden = !me;
+  $("linkcreator").hidden = !me || !!me.creator;
   $("linkname").textContent = me ? `${(await api("link/look", { code })).name} shows the code ${code}.` : `Sign in with your wallet first. The code is ${code}.`;
 };
 $("allow").onclick = () => run($("allow"), async () => {
+  // The name first: if it is taken, the computer is not connected yet and the person can choose another.
+  const name = $("linkcreatorname").value.trim();
+  if (name && !me.creator) await api("creator", { name });
   await api("link/allow", { code });
   code = null; // it works once
   history.replaceState(null, "", "/");

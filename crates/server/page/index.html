@@ -13,7 +13,7 @@
 <a class="skip" href="#main">Skip to the content</a>
 <header>
   <a class="brand" href="/"><img src="/icon.svg" alt="" width="28" height="28">Langrad <span>market</span></a>
-  <nav aria-label="Main"><a href="#find">Workers</a><a href="#sell">Sell</a><a href="#yours" class="mine" hidden>Yours</a></nav>
+  <nav aria-label="Main"><a href="#find">Workers</a><a href="#sell">List yours</a><a href="#yours" class="mine" hidden>Yours</a></nav>
   <span id="account"></span>
   <button id="sign" class="pill">Connect wallet</button>
 </header>
@@ -32,6 +32,7 @@
     <h2>Connect Langrad on your computer?</h2>
     <p id="linkname"></p>
     <p class="soft">Allow it only if you started this in Langrad just now and the same code is shown there. It can then hand in workers for you and fetch yours. It cannot spend credits.</p>
+    <div id="linkcreator" hidden><label for="linkcreatorname">Do you want to offer workers of your own? Then choose your name as a creator now. It cannot be changed. Leave it empty if you only want to get workers.</label><div class="line"><input id="linkcreatorname" maxlength="40" autocomplete="off" spellcheck="false"></div></div>
     <button id="allow" class="pill big">Allow</button>
   </section>
 
@@ -59,12 +60,21 @@
   </section>
 
   <section id="sell">
-    <div class="head"><div><p class="label">Sell a worker</p><h2>You taught it. Let it earn.</h2></div><p class="soft">Only a small file with what it learned is sold, never the model itself and never your corrections.</p></div>
+    <div class="head"><div><p class="label">Your own model</p><h2>List the worker you taught.</h2></div><p class="soft">Four steps, from Langrad on your computer. It is free.</p></div>
     <ol class="steps">
-      <li class="card"><p class="label">01 / Teach</p><h3>Correct it in Langrad</h3><p>Bring a model, correct its answers and keep the version that got better.</p></li>
-      <li class="card"><p class="label">02 / Test</p><h3>See everything first</h3><p>Langrad asks 100 questions with and without what it learned, and shows you all of it.</p></li>
-      <li class="card"><p class="label">03 / Review</p><h3>A person looks at it</h3><p>A reviewer tests the file on their own computer before anybody else can get it.</p></li>
+      <li class="card"><p class="label">01 / Teach</p><h3>Teach it in Langrad</h3><p>Install Langrad, bring a model, correct its answers or give it a file of examples, and keep the version that got better.</p></li>
+      <li class="card"><p class="label">02 / Connect</p><h3>Connect once</h3><p>In Langrad, open Market and press “Connect this computer”. Sign in here with your wallet, choose your name as a creator, and press Allow.</p></li>
+      <li class="card"><p class="label">03 / Hand in</p><h3>Test it and hand it in</h3><p>In Langrad, open Market, then “Hand in a worker”. Langrad asks 100 questions with and without what it learned, shows you everything, and sends it after your yes.</p></li>
+      <li class="card"><p class="label">04 / Review</p><h3>A person looks at it</h3><p>A reviewer tests the file on their own computer. After that everybody finds your worker here, with both results.</p></li>
     </ol>
+    <article class="card know"><p class="label">Good to know</p><ul>
+      <li>What is listed is the small file with what your worker learned, up to 256 MB. The model itself is not uploaded.</li>
+      <li>The model under it must be on Hugging Face, so that others can get the same one.</li>
+      <li>Everybody who gets your worker can bring out what it learned. Do not hand in one that learned something private.</li>
+      <li>For now every worker is free. Nothing can be bought or paid out yet.</li>
+      <li>With “Put on chain” you can enter your listed worker in the public Registry. That costs a small fee in ETH and stays for ever.</li>
+      <li>A wallet is only needed to list or to get a worker. Looking around needs none.</li>
+    </ul><p><a class="pill" href="https://langrad.com/#download">Get Langrad</a> <a class="pill ghost" href="https://langrad.com/docs/#market">Read the guide</a></p></article>
     <div class="mine" hidden>
       <article class="card" id="earnings"><p class="label">Earned</p><div id="earned" class="numbers"></div>
         <form id="creator"><label for="name">Your name as a creator. It cannot be changed.</label><div class="line"><input id="name" maxlength="40" required autocomplete="off" spellcheck="false"><button class="pill">Use this name</button></div></form>
