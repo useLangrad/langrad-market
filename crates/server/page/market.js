@@ -243,6 +243,30 @@ $("allow").onclick = () => run($("allow"), async () => {
   say("Connected. Go back to Langrad.");
 });
 
+/// A file of a worker, handed in on this page. Its model is one that workers on
+/// the market were trained on already, because the page cannot describe a model.
+const hex = (raw) => [...new Uint8Array(raw)].map((b) => b.toString(16).padStart(2, "0")).join("");
+form("upload", async () => {
+  if (!me) throw new Error("Sign in with your wallet first.");
+  const file = $("upfile").files[0];
+  if (file.size > 256 * 1024 * 1024) throw new Error("This file is larger than 256 MB.");
+  if (!me.creator) {
+    const name = $("upcreator").value.trim();
+    if (!name) throw new Error("Choose your name as a creator first.");
+    await api("creator", { name });
+  }
+  say("Reading the file…");
+  const digest = hex(await crypto.subtle.digest("SHA-256", await file.arrayBuffer()));
+  // Sent before, and only the file got lost on the way? Then only the file again.
+  if (!me.work.some((w) => w.digest === digest && w.state === "review"))
+    await api("submit", { name: $("upname").value, digest, about: $("upabout").value, terms: $("upterms").value, base_from: Number($("upbase").value), offer: { kind: "personal", price: 0, days: null, seats: 1 } });
+  say("Uploading the file…");
+  await api("file/" + digest, file, "PUT");
+  $("upname").value = $("upabout").value = $("upfile").value = ""; $("upsure").checked = false;
+  await load();
+  say("Handed in. A reviewer tests it before others can find it.");
+});
+
 const LENGTH = (days) => (days ? `for ${days} days` : "for ever");
 const buy = async (w, o) => {
   if (!me) throw new Error("Sign in with your wallet first.");
@@ -299,6 +323,10 @@ const load = async () => {
   const role = (r) => !!me?.roles.includes(r);
   $("reviews").hidden = !role("reviewer"); $("disputed").hidden = !role("arbiter"); $("paying").hidden = !role("payer");
   await linking().catch((e) => { $("link").hidden = true; say(e.message); });
+  const bases = await api("bases");
+  $("upbase").replaceChildren(...bases.map((b) => Object.assign(document.createElement("option"), { value: b.version, textContent: `${b.name} · ${b.license}` })));
+  $("upload").hidden = !bases.length; $("upnone").hidden = !!bases.length;
+  $("upcreatorbox").hidden = !!me?.creator;
   if (!me) return;
   $("account").textContent = me.creator ?? "";
   $("bought").textContent = usd(me.pass.bought);

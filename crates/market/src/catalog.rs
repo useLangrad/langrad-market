@@ -54,8 +54,9 @@ pub struct Package {
     pub terms: String,
     /// The manifest of the model it was trained on
     pub base: Value,
-    /// What the creator measured
-    pub tests: Tests,
+    /// What the creator measured. A file handed in on the website comes
+    /// without it; then only the reviewer's result is shown.
+    pub tests: Option<Tests>,
     /// Service units for 1000 tokens read, and for 1000 written
     pub read: i64,
     pub write: i64,
@@ -190,7 +191,9 @@ impl Market {
                 .all(|x| (0..=1_000_000_000).contains(x)),
             refuse("invalid", "a price is out of range")
         );
-        let (base, tests) = (package::base(&p.base)?, p.tests.text()?);
+        let base = package::base(&p.base)?;
+        let tests = p.tests.as_ref().map(Tests::text).transpose()?;
+        let tests = tests.unwrap_or_default();
         self.change(|tx| {
             let creator: String = tx
                 .query_row(

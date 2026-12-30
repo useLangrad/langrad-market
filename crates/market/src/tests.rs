@@ -132,7 +132,7 @@ fn package(name: &str) -> Package {
         about: "Repairs Rust".into(),
         terms: "test terms".into(),
         base: base(),
-        tests: measured(18),
+        tests: Some(measured(18)),
         read: 2500,
         write: 5000,
         sponsored: true,

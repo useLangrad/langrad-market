@@ -67,6 +67,19 @@
       <li class="card"><p class="label">03 / Hand in</p><h3>Test it and hand it in</h3><p>In Langrad, open Market, then “Hand in a worker”. Langrad asks 100 questions with and without what it learned, shows you everything, and sends it after your yes.</p></li>
       <li class="card"><p class="label">04 / Review</p><h3>A person looks at it</h3><p>A reviewer tests the file on their own computer. After that everybody finds your worker here, with both results.</p></li>
     </ol>
+    <article class="card" id="uploadcard"><p class="label">Or upload it here</p><h3>You have the file already? Upload it on this page.</h3>
+      <p class="soft">Langrad keeps what a worker learned in one file: in the folder <code>.langrad</code> in your home folder, under <code>workers</code> and the name of your worker, such as <code>1.safetensors</code>. Uploaded here, your worker comes without your own test; the reviewer's test is shown.</p>
+      <form id="upload">
+        <div id="upcreatorbox"><label for="upcreator">Your name as a creator. It cannot be changed.</label><input id="upcreator" maxlength="40" autocomplete="off" spellcheck="false"></div>
+        <div><label for="upname">Name of the worker, in small letters</label><input id="upname" required minlength="2" maxlength="40" pattern="[a-z0-9\-]+" autocomplete="off" spellcheck="false"></div>
+        <div><label for="upbase">The model it was trained on</label><select id="upbase" required></select></div>
+        <div><label for="upabout">What it does, and how you tested it</label><textarea id="upabout" required maxlength="4000" rows="3"></textarea></div>
+        <div><label for="upterms">What others may do with it</label><textarea id="upterms" required maxlength="20000" rows="2">Free to use and to change. Do not rely on its answers without checking them.</textarea></div>
+        <div><label for="upfile">The file, up to 256 MB</label><input id="upfile" type="file" accept=".safetensors" required></div>
+        <label class="check"><input id="upsure" type="checkbox" required> Everybody who gets it can bring out what it learned. Nothing private is in it.</label>
+        <button class="pill">Upload for review</button>
+      </form>
+      <p id="upnone" class="soft" hidden>No worker is on the market yet, so there is no model to choose. Hand in the first one from Langrad.</p></article>
     <article class="card know"><p class="label">Good to know</p><ul>
       <li>What is listed is the small file with what your worker learned, up to 256 MB. The model itself is not uploaded.</li>
       <li>The model under it must be on Hugging Face, so that others can get the same one.</li>

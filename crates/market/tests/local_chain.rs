@@ -385,7 +385,7 @@ fn from_the_token_to_the_payout() {
             "name": "langrad-tiny", "license": "MIT", "source": "built-in", "revision": "1",
             "files": [{"path": "config.json", "size": 1, "sha256": digest}],
         }),
-        tests: tests.clone(),
+        tests: Some(tests.clone()),
         read: 1,
         write: 1,
         sponsored: true,

@@ -381,6 +381,71 @@ fn a_connected_program_can_hand_in_but_not_spend_or_decide() {
     assert_eq!(p.by_app(app, "GET", "/api/me", &none).0, 401);
 }
 
+/// Handed in on the page itself: the model is one that is on the market
+/// already, and only a reviewer has measured anything.
+#[test]
+fn a_file_is_handed_in_on_the_website() {
+    let p = place();
+    let [maker, reviewer, other] = [1, 2, 3].map(|n| p.person(n));
+    p.role(2, "reviewer");
+    let (file, digest) = worker();
+    p.post("/api/creator", &maker, &json!({"name": "mira"}));
+    let first = package(&digest);
+    let version = p.post("/api/submit", &maker, &first).1["version"].clone();
+    p.ask("PUT", &format!("/api/file/{digest}"), &maker, &file);
+    // Nothing is on the market yet, so there is no model to choose.
+    assert_eq!(p.ask("GET", "/api/bases", "", b"").1, json!([]));
+    let results = json!({"version": version, "digest": digest, "tests": first["tests"]});
+    p.post("/api/checked", &reviewer, &results);
+    let yes = json!({"version": version, "digest": digest, "good": true, "note": ""});
+    assert_eq!(p.post("/api/review", &reviewer, &yes).0, 200);
+    let bases = p.ask("GET", "/api/bases", "", b"").1;
+    assert_eq!(bases.as_array().unwrap().len(), 1, "{bases}");
+    assert_eq!(bases[0]["version"], version);
+
+    p.post("/api/creator", &other, &json!({"name": "noor"}));
+    let mut file = file;
+    *file.last_mut().unwrap() ^= 1;
+    let digest: String = Sha256::digest(&file)
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect();
+    let mut mine = json!({"name": "from-the-page", "digest": digest, "about": "Sorts tickets.",
+                          "terms": "Free.", "base_from": 999});
+    assert_eq!(p.post("/api/submit", &other, &mine).0, 404, "no such model");
+    mine["base_from"] = bases[0]["version"].clone();
+    mine["offer"] = json!({"kind": "personal", "price": 0, "days": null, "seats": 1});
+    let (status, v) = p.post("/api/submit", &other, &mine);
+    assert_eq!(status, 200, "{v}");
+    assert_eq!(
+        p.ask("PUT", &format!("/api/file/{digest}"), &other, &file)
+            .0,
+        200
+    );
+    let work = p.ask("GET", "/api/me", &other, b"").1["work"][0].clone();
+    assert_eq!(
+        (&work["state"], &work["tests"]),
+        (&json!("review"), &json!(null))
+    );
+    assert_eq!(work["base"]["name"], bases[0]["name"]);
+    // It gets on the market like any other, with what the reviewer measured.
+    let results = json!({"version": v["version"], "digest": digest, "tests": first["tests"]});
+    assert_eq!(p.post("/api/checked", &reviewer, &results).0, 200);
+    let yes = json!({"version": v["version"], "digest": digest, "good": true, "note": ""});
+    assert_eq!(p.post("/api/review", &reviewer, &yes).0, 200);
+    let listed = p.ask("GET", "/api/workers", "", b"").1;
+    let it = listed
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|w| w["id"] == "noor/from-the-page@v1");
+    let it = it.expect("listed");
+    assert_eq!(
+        (&it["tests"], &it["checked"]),
+        (&json!(null), &first["tests"])
+    );
+}
+
 /// Bought on the page, fetched by the program, earned by the creator.
 #[test]
 fn a_paid_worker_is_fetched_by_the_buyers_program_and_earns_something() {

@@ -175,6 +175,26 @@ impl Market {
 
     /// The manifest of the model a version was trained on. While it waits, only
     /// its creator and reviewers get it.
+    /// The models that workers on the market were trained on, each with one
+    /// version that names it. Somebody who hands in a file on the website
+    /// chooses among them.
+    pub fn bases(&self) -> Result<Vec<Value>> {
+        let mut q = self.0.prepare(
+            "SELECT min(id), base FROM versions WHERE state = 'active' GROUP BY base ORDER BY 1",
+        )?;
+        let all = q.query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?)))?;
+        let mut out = Vec::new();
+        for one in all {
+            let (version, base) = one?;
+            let mut v = crate::package::short(&base);
+            if v.is_object() {
+                v["version"] = version.into();
+                out.push(v);
+            }
+        }
+        Ok(out)
+    }
+
     pub fn base_of(&self, by: Option<i64>, version: i64) -> Result<Value> {
         let (creator, state, base): (i64, String, String) = self
             .0

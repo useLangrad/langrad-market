@@ -255,8 +255,14 @@ struct Submit {
     digest: String,
     about: String,
     terms: String,
+    /// The manifest of the model it was trained on, or
+    #[serde(default)]
     base: Value,
-    tests: Tests,
+    /// a version on the market that was trained on the same model
+    #[serde(default)]
+    base_from: Option<i64>,
+    #[serde(default)]
+    tests: Option<Tests>,
     /// The first offer; it opens with the review.
     offer: Option<FirstOffer>,
 }
@@ -605,12 +611,16 @@ impl App {
                 let (a, s): (_, Submit) = (me()?, read(q.body)?);
                 // Calls through a server of ours are not offered, so there is
                 // no price for them.
+                let base = match s.base_from {
+                    Some(v) => m.base_of(Some(a), v)?,
+                    None => s.base,
+                };
                 let p = Package {
                     name: s.name,
                     digest: s.digest,
                     about: s.about,
                     terms: s.terms,
-                    base: s.base,
+                    base,
                     tests: s.tests,
                     read: 0,
                     write: 0,
@@ -624,6 +634,7 @@ impl App {
                 }
                 done(json!({ "version": version }))
             }
+            ("GET", "/api/bases") => done(json!(m.bases()?)),
             ("GET", "/api/base") => done(m.base_of(me().ok(), number("version")?)?),
             ("POST", "/api/checked") => {
                 let (a, c): (_, Checked) = (me()?, read(q.body)?);
