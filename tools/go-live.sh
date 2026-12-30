@@ -2,7 +2,12 @@
 # Everything for putting the Registry on the main network, for the person who
 # owns the wallet: makes a new wallet, waits for a little ETH, then deploys.
 # The key is encrypted with your password and stays on this computer.
+#
+#   tools/go-live.sh              the Registry
+#   tools/go-live.sh my.orders    only Orders, from a file made from tools/orders.example
 set -euo pipefail
+what=${1:-registry}
+[ "$what" = registry ] || [ -f "$what" ] || { echo "stopped: there is no file $what" >&2; exit 1; }
 here="$(cd "$(dirname "$0")" && pwd)"
 export FOUNDRY="${FOUNDRY:-$HOME/.foundry/bin}"
 cast="$FOUNDRY/cast"
@@ -34,5 +39,5 @@ while :; do
 done
 echo "   It arrived."
 echo
-echo "3. The Registry. Your password is asked for twice."
-exec "$here/deploy.sh" send main registry --account "$name"
+echo "3. $([ "$what" = registry ] && echo "The Registry" || echo "Orders, as written in $what"). Your password is asked for twice."
+exec "$here/deploy.sh" send main "$what" --account "$name"

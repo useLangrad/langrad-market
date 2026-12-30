@@ -60,7 +60,8 @@ tools/deploy.sh send test my.orders --account deployer
 tools/deploy.sh send main my.orders --account deployer
 ```
 
-In the rehearsal on 30 December 2026 it cost about 0.00002 ETH.
+In the rehearsal on 30 December 2026 it cost about 0.00002 ETH. `tools/go-live.sh my.orders` does the
+last line with the wallet that `go-live.sh` made for the Registry.
 
 Orders **holds other people's money**. Before the main network:
 
