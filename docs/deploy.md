@@ -1,6 +1,6 @@
 # Putting the contracts on a chain
 
-**Only the Registry is on the main network, since 29 December 2026.** It is not audited and the app does not use it yet. Nothing else is deployed. What is sent to the main network cannot be changed or taken back.
+**The Registry and Orders are on the main network.** The Registry since 29 December 2026, at `0x8d024a3762E057c63Fc848E55dD188cd7a3C74D7`; it holds no money. Orders since 30 December 2026, at `0xebc34523cEeD46d6089D4a206C66067fFD3d7823`; it holds what customers of langrad.com/own-model pay, in ETH or GRAD, until their model is delivered or the money goes back. Neither is audited. Nothing else is deployed. What is sent to the main network cannot be changed or taken back.
 
 ## Before the main network
 

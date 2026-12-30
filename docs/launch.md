@@ -1,6 +1,6 @@
 # From the launch to the open market
 
-The market runs before the token exists: people can sign in, hand in workers, review them, and give them away for free. Buying credits, holder units and payouts say "not open yet". This page is what to do when the token is there.
+GRAD is launched. Credits, units and payouts are still closed. People can sign in, hand in workers, review them, and give them away for free. This page is what to do to open the rest.
 
 ## Before
 

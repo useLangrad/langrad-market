@@ -318,8 +318,8 @@ const load = async () => {
   try { me = await api("me"); } catch (e) { if (e.why !== "sign-in") throw e; me = undefined; }
   $("sign").textContent = me ? "Sign out" : "Connect wallet";
   for (const e of document.querySelectorAll(".mine")) e.hidden = !me;
-  $("token").textContent = state.token ? `The token of Langrad is ${state.token} on chain ${state.chain}. Any other address is not ours.` : "The token of Langrad is not there yet. Any token that claims to be it is not ours.";
-  $("buy").hidden = !state.credits; $("closed").hidden = state.credits; $("claim").hidden = !state.token || !state.levels.length;
+  $("token").textContent = state.token ? `The token of Langrad is ${state.token} on chain ${state.chain}. Any other address is not ours.` : "This market names no token.";
+  $("buy").hidden = !state.credits; $("closed").hidden = state.credits; $("claim").hidden = !state.token || !state.levels.some((l) => l.daily_units > 0);
   const role = (r) => !!me?.roles.includes(r);
   $("reviews").hidden = !role("reviewer"); $("disputed").hidden = !role("arbiter"); $("paying").hidden = !role("payer");
   await linking().catch((e) => { $("link").hidden = true; say(e.message); });

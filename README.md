@@ -4,7 +4,7 @@ The marketplace of [Langrad](https://langrad.com): people offer AI workers they 
 
 ![The market: workers that were tested and looked at by a reviewer](docs/images/market.png)
 
-> **Test version.** Every worker is free. The token GRAD is on Robinhood Chain at `0xFEFC6652B039FE99046Fc07EF1B7B6DE9B99E883`. Nothing can be paid with it yet, and the contracts are not audited. Only the Registry, which holds no money, is on the main network. Do not use the contracts with real funds.
+> **Test version.** Every worker is free. GRAD is live on Robinhood Chain at `0xFEFC6652B039FE99046Fc07EF1B7B6DE9B99E883`. Any other address is not ours. What is open and what is not: [langrad.com/token](https://langrad.com/token/). The contracts are not audited. The Registry and Orders are on the main network. Do not use the others with real funds.
 
 [Website](https://market.langrad.com) · [Langrad](https://langrad.com) · [Docs](https://langrad.com/docs/#market) · [X](https://x.com/useLangrad) · [GitHub](https://github.com/useLangrad)
 
@@ -39,7 +39,7 @@ Four steps from Langrad on your computer: teach, connect once, test and hand in,
 | What is listed | The small file with what a worker learned, up to 256 MB. The model under it must be on Hugging Face, so that everybody can get the same one |
 | Review | A reviewer fetches the file, measures the same questions on their own computer, and only then can allow it. Nobody reviews their own work |
 | On the chain | The creator can enter a listed version in the public Registry on Robinhood Chain: which wallet made it and the SHA-256 of its file. The market asks the chain before it shows the transaction |
-| Money | Credits, buying, earnings and payouts are built and tested here, and closed on the live market until there is a token and an audit |
+| Money | Credits, buying, earnings and payouts are built and tested here, and closed on the live market until the audit |
 
 The Registry is at `0x8d024a3762E057c63Fc848E55dD188cd7a3C74D7` on Robinhood Chain (chain 4663). It holds no money and is not audited.
 
@@ -79,7 +79,7 @@ The second one tests the contracts, the books, and the whole way from buying cre
 
 ## What is not there yet
 
-- A token, paid workers and payouts.
+- Paid workers and payouts.
 - An audit of the contracts by people outside the team.
 - More than one reviewer: today one wallet reviews everything.
 - A check for secrets in a file that is uploaded on the page. Langrad itself checks before it hands in; on the page the reviewer is the only check.
