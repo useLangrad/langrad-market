@@ -36,8 +36,10 @@ for n in ${TOKEN_AT:+TOKEN_AT} TREASURY OWNER GUARDIAN ORDERS_BUILDER; do
   printf -v "$n" %s "$("$cast" to-check-sum-address "${!n}")"
 done
 [[ $ORDERS_WAIT =~ ^[0-9]+$ ]] || stop "ORDERS_WAIT is a number of seconds"
+[ -z "${SINGLE_WALLETS:-}" ] || [ "$SINGLE_WALLETS" = yes ] || stop "SINGLE_WALLETS is yes or empty"
 else
 [ -z "${ONLY:-}" ] || stop "ONLY can only be orders"
+[ -z "${SINGLE_WALLETS:-}" ] || stop "SINGLE_WALLETS is only for Orders alone"
 [ -n "${TOKEN_AT:-}" ] || need TOKEN_NAME TOKEN_HOLDER
 need TOKEN_SYMBOL TOKEN_SUPPLY TREASURY OWNER GUARDIAN PAYOUT_PROPOSER PAYOUT_APPROVER \
   PAYOUT_BATCH_CAP PAYOUT_DAY_CAP ARBITER ESCROW_REVIEW ESCROW_ARBITER_TIME DEPOSIT_APPEAL DEPOSIT_ARBITER_TIME \
@@ -56,7 +58,9 @@ code() { "$cast" code --rpc-url "$rpc" "$1"; }
 
 if [ "$mode" = send ]; then
   [ -z "$(git -C "$here" status --porcelain)" ] || stop "there are changes that are not committed"
-  if [ $net = main ] && [ "$file" != registry ]; then
+  # Orders alone may be given wallets of one person, if its file says so: its
+  # money can only go to the treasury or back to the payers.
+  if [ $net = main ] && [ "$file" != registry ] && [ "${SINGLE_WALLETS:-}" != yes ]; then
     # A lost or stolen key of one person must not be enough.
     for n in OWNER TREASURY $([ -n "${TOKEN_AT:-}" ] || [ "${ONLY:-}" = orders ] || echo TOKEN_HOLDER); do
       [ "$(code "${!n}")" != 0x ] || stop "$n must be a wallet that needs several people (a contract), and ${!n} is not one"
@@ -78,6 +82,9 @@ if [ "$mode" = send ]; then
     echo "Treasury: $TREASURY"
     echo "Builder:  $ORDERS_BUILDER"
     echo "Wait:     $ORDERS_WAIT seconds until anyone can send an undelivered order's money back"
+    for n in OWNER TREASURY; do
+      [ "$(code "${!n}")" != 0x ] || echo "WARNING:  $n is the wallet of one person. Whoever gets its key has all its rights."
+    done
   else
     word=$TOKEN_SYMBOL
     if [ -n "${TOKEN_AT:-}" ]; then echo "Token:    $TOKEN_SYMBOL at $TOKEN_AT, there already"

@@ -66,7 +66,10 @@ last line with the wallet that `go-live.sh` made for the Registry.
 Orders **holds other people's money**. Before the main network:
 
 - It is not audited. Until it is, keep little in it: withdraw to the treasury often and take small fees.
-- `OWNER` and `TREASURY` must be wallets that need several people. The script refuses others there.
+- `OWNER` and `TREASURY` should be wallets that need several people. The script refuses others, unless the
+  file says `SINGLE_WALLETS="yes"`. Then one stolen key is enough: the owner's to name a builder that marks
+  open orders as delivered without a model, the treasury's to take the fees collected there. Money held
+  for open orders can still only go to the treasury or back to its payers.
 - The builder that makes the models must exist and work. Money taken before that is money taken for nothing.
 - Use it on the test network first, with the page and the server, for every way an order can end.
 

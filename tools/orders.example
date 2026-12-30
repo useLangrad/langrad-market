@@ -14,6 +14,10 @@ TREASURY=""
 # Can name another builder, unpause, and pass ownership on. On the main network:
 # a wallet that needs several people, never a single person's.
 OWNER=""
+# Write yes to allow OWNER and TREASURY to be wallets of one person on the main
+# network. Then one stolen key is enough: the owner's to mark open orders as
+# delivered without a model, the treasury's to take the fees collected there.
+SINGLE_WALLETS=""
 # Can only pause new payments
 GUARDIAN=""
 # The key of the server that builds the models. It says that an order was
