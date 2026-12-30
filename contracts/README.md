@@ -1,6 +1,6 @@
 # Langrad contracts
 
-Seven small Solidity contracts for an EVM chain.
+Eight small Solidity contracts for an EVM chain.
 
 **Not audited. Test networks only.** Do not put real money in them.
 
@@ -56,6 +56,11 @@ burn and a hash of the evidence. Two different people must approve it, and then 
 that anyone can carry it out within 30 days. It checks that the total supply really fell by that
 number. It does not buy anything. Buying is done and recorded somewhere else.
 
+**Vault.** A payer burns tokens for a reason, such as an extra they want. The whole amount goes from
+the payer straight to the burn address `0x…dEaD` in the same call. The contract never holds a token. It
+has no owner, no pause and nothing that can be changed. It counts what each payer burned in all and for
+each reason; what a payment buys is decided by whoever reads those counts.
+
 `Base.sol` holds the shared parts: safe token transfers, the reentrancy lock, two-step ownership and pause.
 
 ## Who may do what
@@ -80,6 +85,7 @@ number. It does not buy anything. Buying is done and recorded somewhere else.
 | Registry | anyone | register an agent |
 | Registry | owner of the agent | add and revoke versions, add benchmark hashes, offer a transfer |
 | Registry | named new owner | accept the transfer |
+| Vault | anyone | burn own tokens for a reason |
 | Buyback | proposer | propose, cancel |
 | Buyback | approver A and approver B | approve, cancel |
 | Buyback | guardian | pause, nothing else |
@@ -111,7 +117,11 @@ and also a multisig. The contracts cannot check either of these.
 - A Buyback period is used up by its first proposal, even if that is cancelled or runs out. The spending
   limit and surplus are only reported numbers. The contract cannot check the purchase.
 - Tokens sent to Buyback can only be burned, never taken out. If the buyback stays off, they stay there.
-- Tokens sent straight to Checkout, Escrow or Collateral with a plain transfer are lost.
+- Vault sends tokens to an address nobody has the key of. The total supply the token reports does not
+  fall; the tokens only cannot move again. A burn cannot be undone or paid back, also not after a mistake.
+- Vault lets the payer choose the reason, the amount and the expiry. Whoever gives the extra must check
+  that the reason, payer and amount in the event match what was asked, and wait until the block is final.
+- Tokens sent straight to Checkout, Vault, Escrow or Collateral with a plain transfer are lost.
 - Tokens that take a fee on transfer are refused. Tokens that change balances by themselves must not be used.
 - Hashes are stored as given. The Registry cannot tell what a hash stands for, whether a benchmark is real,
   or whether somebody copied another agent's hash. Hash short or guessable data together with a random value.
