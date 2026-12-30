@@ -1,6 +1,6 @@
 # Langrad market
 
-Credits, the marketplace, earnings and the contracts for [Langrad](https://github.com/useLangrad/langrad). Private.
+Credits, the marketplace, earnings and the contracts for [Langrad](https://github.com/useLangrad/langrad).
 
 **Test version.** There is no Langrad token and no real money. The contracts are not audited. Only the Registry, which holds no money, is on the main network. Do not use them with real funds.
 
@@ -13,10 +13,14 @@ Credits, the marketplace, earnings and the contracts for [Langrad](https://githu
 
 ## Tests
 
-You need Rust, [Foundry](https://getfoundry.sh), and access to the main repository, from which the code that reads the chain is taken at one exact state (see `Cargo.toml`).
+You need Rust, [Foundry](https://getfoundry.sh), and the main repository, from which the code that reads the chain is taken at one exact state (see `Cargo.toml`).
 
 ```sh
 tools/test-money.sh
 ```
 
 It tests the contracts, the books, and the whole way from buying credits to the payout on a chain that runs only on your computer. The keys in the tests are the public test keys of Anvil. Never put a real key into this repository.
+
+## Licence
+
+[Apache 2.0](LICENSE). The Solidity contracts in `contracts` are under the [MIT licence](contracts/LICENSE), as the first line of each file says. Libraries keep their own.
