@@ -4,7 +4,7 @@ The marketplace of [Langrad](https://langrad.com): people offer AI workers they 
 
 ![The market: workers that were tested and looked at by a reviewer](docs/images/market.png)
 
-> **Test version.** Every worker is free. There is no Langrad token and no real money yet, and the contracts are not audited. Only the Registry, which holds no money, is on the main network. Do not use the contracts with real funds.
+> **Test version.** Every worker is free. The token GRAD is on Robinhood Chain at `0xFEFC6652B039FE99046Fc07EF1B7B6DE9B99E883`. Nothing can be paid with it yet, and the contracts are not audited. Only the Registry, which holds no money, is on the main network. Do not use the contracts with real funds.
 
 [Website](https://market.langrad.com) · [Langrad](https://langrad.com) · [Docs](https://langrad.com/docs/#market) · [X](https://x.com/useLangrad) · [GitHub](https://github.com/useLangrad)
 
@@ -63,7 +63,7 @@ cd cloudflare && ./build.sh && npx cf deploy
 | `crates/server` | The website of the market, and the operator's commands |
 | `wallet` | The window in which a visitor chooses a wallet |
 | `cloudflare` | The Worker, the container and the rules of the live market |
-| `token.address` | The address of the token, empty until the launch ([then what?](docs/launch.md)) |
+| `token.address` | The address of the token, the one place where it is kept ([then what?](docs/launch.md)) |
 | `docs` | [How money moves, and the limits today](docs/market.md), [putting it on a chain](docs/deploy.md) |
 
 ## Tests

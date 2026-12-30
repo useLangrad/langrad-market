@@ -1,6 +1,6 @@
 # Market, credits and earnings
 
-**Test version.** Its website works on a local computer with test keys. There is no Langrad token, no real price and no real money. The contracts are not audited. Everything here runs with made-up numbers in tests and on a chain that exists only on the developer's computer.
+**Test version.** Its website works on a local computer with test keys. The token GRAD is launched, and its address is in `token.address`. The market reads how much a wallet holds; there is no price, and nothing is bought or paid out. The contracts are not audited. Everything here runs with made-up numbers in tests and on a chain that exists only on the developer's computer.
 
 `crates/market` keeps the books. `contracts` holds the contracts ([who may do what](../contracts/README.md)). The program never holds a key and never sends a transaction: it prepares calls, and people sign them with their own wallets.
 

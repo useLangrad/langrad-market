@@ -5,7 +5,7 @@
   "checkout": "",
   "payouts": "",
   "unit": 10,
-  "levels": [],
+  "levels": [{"name": "Holder", "from": 100000000000000, "daily_units": 0}],
   "paid": {"creator": 9, "compute": 0, "langrad": 1, "fund": 0},
   "sponsored": {"creator": 1, "compute": 0, "langrad": 0, "fund": 0},
   "sale": {"creator": 9, "compute": 0, "langrad": 1, "fund": 0},

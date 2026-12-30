@@ -2,7 +2,7 @@
 
 `crates/paid` is a program for somebody who shares a worker through a link and wants tokens for its answers. Visitors need only a browser and a wallet.
 
-**Not used with real money yet.** GRAD was not launched when this was written, so it has no address. It was tested with our own test token on a chain that runs only on one computer.
+**Not used with real money yet.** GRAD is launched, and its address is in `token.address`. This was tested with our own test token on a chain that runs only on one computer.
 
 ```sh
 cargo run --release -p paid -- developer \
